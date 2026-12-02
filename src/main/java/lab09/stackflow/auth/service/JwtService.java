@@ -13,8 +13,6 @@ public class JwtService {
     public JwtService(JwtEncoder jwtEncoder,@Value("${security.jwt.expiration}") long expirationSeconds){
         this.jwtEncoder = jwtEncoder;
         this.expirationSeconds = expirationSeconds;
-        System.out.println("JwtEncoder: " + jwtEncoder);
-        System.out.println("Expiration: " + expirationSeconds);
     }
 
     // Vou precisar do User para criar o generateToken()
