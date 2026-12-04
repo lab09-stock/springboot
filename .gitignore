@@ -52,4 +52,4 @@ build/
 Thumbs.db
 
 # JWT RSA Keys
-keys/private.pem
+keys/

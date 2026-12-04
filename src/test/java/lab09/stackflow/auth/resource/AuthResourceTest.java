@@ -77,7 +77,7 @@ class AuthResourceTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(createLoginRequest("user@test.com", "errada")))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.message").value("Credenciais inválidas"));
+                .andExpect(jsonPath("$.message").value("E-mail ou senha incorretos"));
     }
 
     @Test
