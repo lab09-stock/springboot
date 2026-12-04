@@ -5,6 +5,7 @@ import lab09.stackflow.auth.dto.LoginResponse;
 import lab09.stackflow.user.entities.UserEntity;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -17,12 +18,18 @@ public class AuthService {
 
     public LoginResponse login(LoginRequest loginRequest) {
         String email = loginRequest.email().trim().toLowerCase();
-        // autenticação
-        Authentication auth = authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(email, loginRequest.password()));
+        try {
+            Authentication auth = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(email, loginRequest.password())
+            );
 
-        UserEntity user = ((CustomUserDetails) auth.getPrincipal()).getUser();
-        String accessToken = jwtService.generateToken(user);
+            UserEntity user = ((CustomUserDetails) auth.getPrincipal()).getUser();
+            String accessToken = jwtService.generateToken(user);
 
-        return LoginResponse.bearer(accessToken, jwtService.getExpirationSeconds());
+            return LoginResponse.bearer(accessToken, jwtService.getExpirationSeconds());
+
+        } catch (BadCredentialsException e) {
+            throw new BadCredentialsException("E-mail ou senha incorretos");
+        }
     }
 }
