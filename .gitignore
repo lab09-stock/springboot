@@ -50,3 +50,6 @@ build/
 # OS files
 .DS_Store
 Thumbs.db
+
+# JWT RSA Keys
+keys/private.pem
