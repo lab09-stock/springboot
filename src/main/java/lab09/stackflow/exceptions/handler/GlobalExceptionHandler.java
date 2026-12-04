@@ -1,7 +1,7 @@
 package lab09.stackflow.exceptions.handler;
 
 import jakarta.servlet.http.HttpServletRequest;
-import lab09.stackflow.exceptions.StandardError;
+import lab09.stackflow.exceptions.dto.StandardError;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.AuthenticationException;
@@ -40,5 +40,6 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity.status(status).body(err);
     }
+
 
 }

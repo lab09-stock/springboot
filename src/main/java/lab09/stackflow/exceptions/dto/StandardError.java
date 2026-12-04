@@ -1,6 +1,5 @@
-package lab09.stackflow.exceptions;
+package lab09.stackflow.exceptions.dto;
 
-import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
