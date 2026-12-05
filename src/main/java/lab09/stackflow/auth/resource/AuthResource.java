@@ -5,6 +5,8 @@ import lab09.stackflow.auth.dto.LoginRequest;
 import lab09.stackflow.auth.dto.LoginResponse;
 import lab09.stackflow.auth.dto.MeResponse;
 import lab09.stackflow.auth.service.AuthService;
+import lab09.stackflow.user.dto.UserRequest;
+import lab09.stackflow.user.dto.UserResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -16,6 +18,13 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class AuthResource{
     private final AuthService authService;
+
+    // Rota de Cadastro
+    @PostMapping("/register")
+    public ResponseEntity<UserResponse> register(@RequestBody @Valid UserRequest userRequest){
+        return ResponseEntity.ok().body(authService.register(userRequest));
+    }
+
     // Rota de Login
     @PostMapping("/login")
     public ResponseEntity<LoginResponse> login(@RequestBody @Valid LoginRequest loginRequest){
