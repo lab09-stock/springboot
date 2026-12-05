@@ -25,7 +25,7 @@ public class UserEntity {
     @Column(nullable = false, length = 254,unique = true)
     private String email;
 
-    @Column(nullable = false, length = 11)
+    @Column(nullable = false, length = 11,unique = true)
     private String cpf;
 
     @Column(nullable = false, length = 15)
