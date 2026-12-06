@@ -95,9 +95,10 @@ keys/private.pem
 
 ### Compartilhamento da chave pública
 
-O arquivo `keys/public.pem` pode ser disponibilizado aos outros serviços da arquitetura.
+Os outros serviços da arquitetura (por exemplo, o Node.js) precisam da chave pública para validar os JWTs emitidos pelo Spring Boot, sem conhecer a chave privada. Há duas formas de obtê-la:
 
-Por exemplo, o serviço Node.js utiliza essa chave para validar os JWTs emitidos pelo Spring Boot, sem precisar conhecer a chave privada.
+- **Pelo endpoint da API (recomendado):** `GET /auth/public-key` devolve a chave em formato PEM. Veja a seção [Integração com outros microsserviços](#11-integração-com-outros-microsserviços).
+- **Pelo arquivo:** copiando `keys/public.pem`.
 
 ## 4. Configurar as variáveis de ambiente
 
@@ -209,11 +210,36 @@ A documentação interativa está disponível pelo Swagger UI:
 
 http://localhost:8080/swagger-ui/index.html
 
-No Swagger, você pode visualizar os endpoints, consultar os contratos da API e executar requisições.
+No Swagger, você pode visualizar os endpoints, consultar os contratos da API e executar requisições. Para as rotas privadas, clique em **Authorize** e informe o token JWT obtido no login.
 
-## 9. Testar a autenticação
+## 9. Rotas públicas e privadas
 
-### Pelo Swagger
+A API é **privada por padrão**: qualquer rota que não esteja na lista de rotas públicas exige um JWT válido.
+
+| Método | Rota | Acesso | Descrição |
+|---|---|---|---|
+| `POST` | `/auth/login` | Público | Autentica e retorna o JWT |
+| `GET` | `/auth/public-key` | Público | Chave pública (PEM) para validação dos tokens |
+| `GET` | `/health` | Público | Estado da aplicação |
+| `GET` | `/swagger-ui/**`, `/v3/api-docs/**` | Público | Documentação da API |
+| `GET` | `/auth/me` | **Privado** | Dados do usuário dono do token |
+| `*` | Demais rotas | **Privado** | Exigem `Authorization: Bearer <token>` |
+
+### Autorização por role
+
+O JWT carrega a claim `role` (por exemplo, `MANAGER`), que o Spring converte na authority `ROLE_MANAGER`. Para restringir uma rota por perfil, use `@PreAuthorize` no controller ou service (o `@EnableMethodSecurity` já está habilitado):
+
+```java
+@PreAuthorize("hasRole('MANAGER')")
+@GetMapping("/relatorios")
+public ResponseEntity<?> relatorios() { ... }
+```
+
+Usuário autenticado sem a role exigida recebe `403 Forbidden`.
+
+## 10. Testar a autenticação
+
+### Login pelo Swagger
 
 Procure `POST /auth/login`, clique em **Try it out** e envie:
 
@@ -224,7 +250,7 @@ Procure `POST /auth/login`, clique em **Try it out** e envie:
 }
 ```
 
-### Pelo curl
+### Login pelo curl
 
 ```bash
 curl -i -X POST http://localhost:8080/auth/login \
@@ -250,16 +276,55 @@ Nas rotas protegidas, envie o header:
 Authorization: Bearer <accessToken>
 ```
 
+### Consultar o usuário autenticado (`GET /auth/me`)
+
+Retorna os dados do usuário dono do token, lidos diretamente das claims do JWT (sem consulta ao banco).
+
+```bash
+curl -i http://localhost:8080/auth/me \
+  -H "Authorization: Bearer <accessToken>"
+```
+
+Resposta esperada (200):
+
+```json
+{
+  "email": "user@test.com",
+  "name": "Usuário Teste",
+  "role": "MANAGER"
+}
+```
+
+O frontend pode usar esse endpoint para descobrir quem está logado, exibir os dados do usuário, liberar ou esconder telas conforme a role e verificar se o token ainda é válido.
+
 ### Respostas de erro
 
-| Situação | Status |
-|---|---|
-| E-mail ou senha incorretos | 401 - Unauthorized |
-| E-mail mal formatado ou campos vazios | 400 - Bad Request |
+Todos os erros seguem o mesmo formato (`StandardError`):
 
-No Postman, deixe a aba **Authorization** em **No Auth** ao chamar o login. Um `Authorization: Bearer` herdado da collection pode fazer o Spring Security rejeitar a requisição antes de chegar ao endpoint.
+```json
+{
+  "timestamp": 1764849600000,
+  "status": 401,
+  "error": "Token expired",
+  "message": "Token expirado. Faça login novamente",
+  "path": "/auth/me"
+}
+```
 
-## 10. Integração com outros microsserviços
+| Situação | Status | Campo `error` |
+|---|---|---|
+| E-mail mal formatado ou campos vazios | 400 | `Validation error` |
+| E-mail ou senha incorretos | 401 | `Authentication error` |
+| Rota privada sem token | 401 | `Unauthorized` |
+| Token malformado ou com assinatura inválida | 401 | `Invalid token` |
+| Token expirado | 401 | `Token expired` |
+| Autenticado, mas sem a role exigida | 403 | `Forbidden` |
+
+Nas respostas 401 por falta ou invalidez do token, a API também envia o header `WWW-Authenticate: Bearer`.
+
+> **Postman:** no `POST /auth/login`, deixe a aba **Authorization** em **No Auth**. Um `Authorization: Bearer` herdado da collection (principalmente com token vencido) faz o Spring Security rejeitar a requisição com 401 antes de chegar ao endpoint, mesmo o login sendo público.
+
+## 11. Integração com outros microsserviços
 
 A autenticação utiliza o algoritmo RS256, permitindo que outros serviços validem os tokens emitidos pelo Spring Boot sem compartilhar a chave privada.
 
@@ -269,13 +334,13 @@ O fluxo de autenticação funciona da seguinte forma:
 2. O Spring Boot valida as credenciais e gera o JWT utilizando `private.pem`.
 3. O token é retornado ao cliente.
 4. O cliente envia o token nas requisições aos outros microsserviços.
-5. Os serviços utilizam `public.pem` para verificar a assinatura do JWT.
+5. Os serviços utilizam a chave pública para verificar a assinatura do JWT.
 
 O contrato de autenticação utiliza:
 
 | Claim | Descrição |
 |---|---|
-| `iss` | Emissor: `https://stackflow.com` |
+| `iss` | Emissor: `StackFlow` |
 | `sub` | Identificação do usuário (e-mail) |
 | `name` | Nome do usuário |
 | `role` | Papel do usuário |
@@ -284,7 +349,41 @@ O contrato de autenticação utiliza:
 
 Os serviços consumidores devem validar a assinatura, o algoritmo RS256, o emissor e a expiração do token.
 
-## 11. Health Check
+### Obtendo a chave pública
+
+```bash
+curl http://localhost:8080/auth/public-key
+```
+
+Resposta (`text/plain`):
+
+```text
+-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA...
+-----END PUBLIC KEY-----
+```
+
+Apenas a chave **pública** é exposta. A chave privada nunca sai da aplicação.
+
+### Exemplo de validação no Node.js
+
+```js
+import jwt from 'jsonwebtoken';
+
+// Busque a chave uma vez na inicialização e reaproveite
+const res = await fetch('http://localhost:8080/auth/public-key');
+const publicKey = await res.text();
+
+const payload = jwt.verify(token, publicKey, {
+  algorithms: ['RS256'],
+  issuer: 'StackFlow',
+});
+// payload.sub  -> e-mail do usuário
+// payload.role -> perfil do usuário
+// A expiração (exp) é validada automaticamente
+```
+
+## 12. Health Check
 
 A aplicação disponibiliza um endpoint para verificar seu estado de funcionamento:
 
@@ -300,7 +399,22 @@ Resposta esperada:
 }
 ```
 
-## 12. Executar os testes
+## 13. Estrutura da segurança
+
+| Classe | Responsabilidade |
+|---|---|
+| `SecurityConfig` | Rotas públicas/privadas, modo stateless, validação do JWT e conversão da claim `role` em `ROLE_*` |
+| `JwtConfig` | Carrega as chaves RSA e cria o `JwtEncoder` e o `JwtDecoder` |
+| `JwtService` | Gera o token assinado com as claims do usuário |
+| `AuthService` | Autentica as credenciais e emite o token |
+| `SecurityExceptionDelegate` | Repassa os erros 401/403 dos filtros do Spring Security para o `GlobalExceptionHandler` |
+| `GlobalExceptionHandler` | Padroniza todas as respostas de erro no formato `StandardError` |
+| `AuthResource` | Endpoints `POST /auth/login` e `GET /auth/me` |
+| `PublicKeyResource` | Endpoint `GET /auth/public-key` |
+
+A validação do token em cada requisição é feita pelo `BearerTokenAuthenticationFilter` do Spring Security (habilitado pelo `oauth2ResourceServer`), que lê o header `Authorization`, verifica a assinatura e a expiração com o `JwtDecoder` e popula o `SecurityContext`. Não há filtro customizado.
+
+## 14. Executar os testes
 
 ### Configurar o perfil de teste
 
@@ -344,7 +458,9 @@ No Windows PowerShell:
 
 Ou, no IntelliJ, execute as classes de teste do projeto.
 
-Os testes cobrem funcionalidades de autenticação, geração e validação de JWT, incluindo:
+### O que os testes cobrem
+
+**Autenticação (`AuthResourceTest`):**
 
 - Login válido e validação das claims do JWT.
 - E-mail com letras maiúsculas.
@@ -353,7 +469,17 @@ Os testes cobrem funcionalidades de autenticação, geração e validação de J
 - E-mail inválido.
 - Corpo da requisição vazio.
 - Geração e validação de tokens com RS256.
-- Rejeição de tokens expirados ou com assinatura inválida.
+
+**Rotas protegidas (`ProtectedRoutesTest`):**
+
+- `GET /auth/me` sem token retorna 401 (`Unauthorized`).
+- `GET /auth/me` com token malformado retorna 401 (`Invalid token`).
+- `GET /auth/me` com token assinado por outra chave retorna 401 (`Invalid token`).
+- `GET /auth/me` com token expirado retorna 401 (`Token expired`).
+- `GET /auth/me` com token válido retorna 200 com e-mail, nome e role.
+- Rota inexistente sem token retorna 401 (a API é privada por padrão).
+- `POST /auth/login` é público (corpo inválido retorna 400, e não 401).
+- `GET /auth/public-key` é público e não expõe a chave privada.
 
 ## Problemas comuns
 
@@ -364,6 +490,11 @@ Os testes cobrem funcionalidades de autenticação, geração e validação de J
 | Erro ao carregar as chaves RSA | Caminho incorreto ou arquivos inexistentes |
 | Erro ao gerar o JWT | Chave privada inválida ou incompatível |
 | Login retorna 401 com dados corretos | Senha não está em hash BCrypt, e-mail com maiúsculas ou header `Authorization` indevido |
+| `GET /auth/me` retorna 401 `Unauthorized` | Header `Authorization` ausente ou fora do formato `Bearer <token>` |
+| `GET /auth/me` retorna 401 `Token expired` | Token passou do tempo definido em `JWT_EXPIRATION`; faça login novamente |
+| `GET /auth/me` retorna 401 `Invalid token` | Token adulterado, malformado ou assinado com outra chave; confira se as chaves em `keys/` são as mesmas usadas para gerar o token |
+| 403 em rota com `@PreAuthorize` | O usuário está autenticado, mas a role dele não é a exigida |
+| `GET /auth/public-key` retorna 404 | `PublicKeyResource` ausente ou fora do pacote da aplicação (component scan) |
 | Erro de conexão com o banco | PostgreSQL desligado ou `DB_URL` incorreta |
 | `Could not find a valid Docker environment` | Algum teste exige Docker/Testcontainers e o Docker não está disponível |
 
