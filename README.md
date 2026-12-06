@@ -145,13 +145,69 @@ spring.jpa.hibernate.ddl-auto=update
 
 Essa configuração permite que o Hibernate atualize automaticamente o schema do banco de dados conforme as entidades JPA.
 
-## 6. Criar um usuário para login
+## 6. Criar um usuário
 
-Caso ainda não exista endpoint de cadastro, insira um usuário diretamente no banco.
+Há duas formas de criar um usuário para fazer login.
 
-A senha precisa estar armazenada em hash BCrypt.
+### Opção 1: pelo endpoint de cadastro (recomendado)
 
-No PostgreSQL, você pode utilizar a extensão `pgcrypto`:
+Com a aplicação em execução (veja a [seção 7](#7-executar-a-aplicação)), utilize `POST /auth/register`. A rota é pública e a senha é armazenada com hash BCrypt automaticamente.
+
+Pelo curl:
+
+```bash
+curl -i -X POST http://localhost:8080/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Usuário Teste",
+    "email": "user@test.com",
+    "cpf": "12345678901",
+    "phone": "83999999999",
+    "password": "senha1234"
+  }'
+```
+
+Ou pelo Swagger: procure `POST /auth/register`, clique em **Try it out** e envie o mesmo corpo.
+
+#### Corpo da requisição
+
+| Campo | Obrigatório | Regra |
+|---|---|---|
+| `name` | Sim | Até 100 caracteres |
+| `email` | Sim | E-mail válido, até 254 caracteres. Deve ser único |
+| `cpf` | Sim | Exatamente 11 dígitos, apenas números (sem pontos ou traço) |
+| `phone` | Sim | 10 ou 11 dígitos, apenas números (DDD + número) |
+| `password` | Sim | Entre 8 e 72 caracteres |
+
+#### Resposta esperada (200)
+
+A senha nunca é devolvida. A `role` é a role padrão definida na entidade `UserEntity`; o cadastro não permite escolher a role.
+
+```json
+{
+  "id": "3f1c2b9e-8a47-4c1e-9d55-0a6b7c2e1f10",
+  "name": "Usuário Teste",
+  "email": "user@test.com",
+  "cpf": "12345678901",
+  "phone": "83999999999",
+  "role": "USER"
+}
+```
+
+#### Erros do cadastro
+
+| Situação | Status |
+|---|---|
+| Campo ausente, vazio ou fora das regras da tabela acima | 400 |
+| E-mail já cadastrado (`E-mail já cadastrado`) | 409 |
+
+> **Atenção ao e-mail:** o login normaliza o e-mail (remove espaços e converte para minúsculas) antes de autenticar. Cadastre sempre o e-mail em minúsculas, ou o login não encontrará o usuário.
+
+### Opção 2: inserindo direto no banco
+
+Útil para criar um usuário com uma role específica (por exemplo, `MANAGER`), já que o cadastro pelo endpoint usa a role padrão.
+
+A senha precisa estar armazenada em hash BCrypt. No PostgreSQL, você pode utilizar a extensão `pgcrypto`:
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -171,11 +227,11 @@ INSERT INTO users (
 )
 VALUES (
     gen_random_uuid(),
-    'Usuário Teste',
-    'user@test.com',
-    '12345678901',
-    '83999999999',
-    crypt('123456', gen_salt('bf', 10)),
+    'Gerente Teste',
+    'manager@test.com',
+    '98765432100',
+    '83988888888',
+    crypt('senha1234', gen_salt('bf', 10)),
     'MANAGER'
 );
 ```
@@ -218,6 +274,7 @@ A API é **privada por padrão**: qualquer rota que não esteja na lista de rota
 
 | Método | Rota | Acesso | Descrição |
 |---|---|---|---|
+| `POST` | `/auth/register` | Público | Cadastra um novo usuário |
 | `POST` | `/auth/login` | Público | Autentica e retorna o JWT |
 | `GET` | `/auth/public-key` | Público | Chave pública (PEM) para validação dos tokens |
 | `GET` | `/health` | Público | Estado da aplicação |
@@ -239,6 +296,8 @@ Usuário autenticado sem a role exigida recebe `403 Forbidden`.
 
 ## 10. Testar a autenticação
 
+Os exemplos abaixo usam o usuário criado na [seção 6](#6-criar-um-usuário).
+
 ### Login pelo Swagger
 
 Procure `POST /auth/login`, clique em **Try it out** e envie:
@@ -246,7 +305,7 @@ Procure `POST /auth/login`, clique em **Try it out** e envie:
 ```json
 {
   "email": "user@test.com",
-  "password": "123456"
+  "password": "senha1234"
 }
 ```
 
@@ -255,7 +314,7 @@ Procure `POST /auth/login`, clique em **Try it out** e envie:
 ```bash
 curl -i -X POST http://localhost:8080/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"user@test.com","password":"123456"}'
+  -d '{"email":"user@test.com","password":"senha1234"}'
 ```
 
 ### Resposta esperada (200)
@@ -291,7 +350,7 @@ Resposta esperada (200):
 {
   "email": "user@test.com",
   "name": "Usuário Teste",
-  "role": "MANAGER"
+  "role": "USER"
 }
 ```
 
@@ -313,7 +372,8 @@ Todos os erros seguem o mesmo formato (`StandardError`):
 
 | Situação | Status | Campo `error` |
 |---|---|---|
-| E-mail mal formatado ou campos vazios | 400 | `Validation error` |
+| E-mail mal formatado ou campos vazios/inválidos (login ou cadastro) | 400 | `Validation error` |
+| E-mail já cadastrado (`POST /auth/register`) | 409 | `Conflict` |
 | E-mail ou senha incorretos | 401 | `Authentication error` |
 | Rota privada sem token | 401 | `Unauthorized` |
 | Token malformado ou com assinatura inválida | 401 | `Invalid token` |
@@ -322,7 +382,7 @@ Todos os erros seguem o mesmo formato (`StandardError`):
 
 Nas respostas 401 por falta ou invalidez do token, a API também envia o header `WWW-Authenticate: Bearer`.
 
-> **Postman:** no `POST /auth/login`, deixe a aba **Authorization** em **No Auth**. Um `Authorization: Bearer` herdado da collection (principalmente com token vencido) faz o Spring Security rejeitar a requisição com 401 antes de chegar ao endpoint, mesmo o login sendo público.
+> **Postman:** no `POST /auth/login` e no `POST /auth/register`, deixe a aba **Authorization** em **No Auth**. Um `Authorization: Bearer` herdado da collection (principalmente com token vencido) faz o Spring Security rejeitar a requisição com 401 antes de chegar ao endpoint, mesmo sendo rotas públicas.
 
 ## 11. Integração com outros microsserviços
 
@@ -330,7 +390,7 @@ A autenticação utiliza o algoritmo RS256, permitindo que outros serviços vali
 
 O fluxo de autenticação funciona da seguinte forma:
 
-1. O usuário realiza login no Spring Boot.
+1. O usuário se cadastra (`POST /auth/register`) e realiza login no Spring Boot.
 2. O Spring Boot valida as credenciais e gera o JWT utilizando `private.pem`.
 3. O token é retornado ao cliente.
 4. O cliente envia o token nas requisições aos outros microsserviços.
@@ -403,14 +463,24 @@ Resposta esperada:
 
 | Classe | Responsabilidade |
 |---|---|
-| `SecurityConfig` | Rotas públicas/privadas, modo stateless, validação do JWT e conversão da claim `role` em `ROLE_*` |
+| `SecurityConfig` | Rotas públicas/privadas, modo stateless, validação do JWT, conversão da claim `role` em `ROLE_*` e `PasswordEncoder` (BCrypt) |
 | `JwtConfig` | Carrega as chaves RSA e cria o `JwtEncoder` e o `JwtDecoder` |
 | `JwtService` | Gera o token assinado com as claims do usuário |
-| `AuthService` | Autentica as credenciais e emite o token |
+| `AuthService` | Cadastra usuários (hash BCrypt da senha e checagem de e-mail duplicado), autentica as credenciais e emite o token |
 | `SecurityExceptionDelegate` | Repassa os erros 401/403 dos filtros do Spring Security para o `GlobalExceptionHandler` |
 | `GlobalExceptionHandler` | Padroniza todas as respostas de erro no formato `StandardError` |
-| `AuthResource` | Endpoints `POST /auth/login` e `GET /auth/me` |
+| `AuthResource` | Endpoints `POST /auth/register`, `POST /auth/login` e `GET /auth/me` |
 | `PublicKeyResource` | Endpoint `GET /auth/public-key` |
+
+### Cadastro de usuários
+
+| Classe | Responsabilidade |
+|---|---|
+| `UserRequest` | DTO de entrada do cadastro, com as validações dos campos (Bean Validation) |
+| `UserResponse` | DTO de saída do cadastro, sem a senha |
+| `EmailAlreadyExistsException` | Lançada quando o e-mail já está cadastrado (resulta em 409) |
+
+O fluxo do `POST /auth/register` é: o `@Valid` valida o `UserRequest` (falha → 400), o `AuthService` verifica se o e-mail já existe (existe → `EmailAlreadyExistsException`), gera o hash BCrypt da senha, salva o `UserEntity` e devolve um `UserResponse`.
 
 A validação do token em cada requisição é feita pelo `BearerTokenAuthenticationFilter` do Spring Security (habilitado pelo `oauth2ResourceServer`), que lê o header `Authorization`, verifica a assinatura e a expiração com o `JwtDecoder` e popula o `SecurityContext`. Não há filtro customizado.
 
@@ -489,7 +559,10 @@ Ou, no IntelliJ, execute as classes de teste do projeto.
 | Erro de autenticação do PostgreSQL | Usuário ou senha incorretos |
 | Erro ao carregar as chaves RSA | Caminho incorreto ou arquivos inexistentes |
 | Erro ao gerar o JWT | Chave privada inválida ou incompatível |
-| Login retorna 401 com dados corretos | Senha não está em hash BCrypt, e-mail com maiúsculas ou header `Authorization` indevido |
+| Login retorna 401 com dados corretos | Senha não está em hash BCrypt, e-mail cadastrado com maiúsculas ou header `Authorization` indevido |
+| `POST /auth/register` retorna 400 | Algum campo fora das regras: CPF com pontuação, telefone sem DDD, senha com menos de 8 caracteres, etc. Veja a lista de erros na resposta |
+| `POST /auth/register` retorna 409 | O e-mail já está cadastrado |
+| `POST /auth/register` retorna 401 | Header `Authorization` indevido na requisição (comum no Postman); use **No Auth** |
 | `GET /auth/me` retorna 401 `Unauthorized` | Header `Authorization` ausente ou fora do formato `Bearer <token>` |
 | `GET /auth/me` retorna 401 `Token expired` | Token passou do tempo definido em `JWT_EXPIRATION`; faça login novamente |
 | `GET /auth/me` retorna 401 `Invalid token` | Token adulterado, malformado ou assinado com outra chave; confira se as chaves em `keys/` são as mesmas usadas para gerar o token |
