@@ -147,10 +147,6 @@ Essa configuração permite que o Hibernate atualize automaticamente o schema do
 
 ## 6. Criar um usuário
 
-Há duas formas de criar um usuário para fazer login.
-
-### Opção 1: pelo endpoint de cadastro (recomendado)
-
 Com a aplicação em execução (veja a [seção 7](#7-executar-a-aplicação)), utilize `POST /auth/register`. A rota é pública e a senha é armazenada com hash BCrypt automaticamente.
 
 Pelo curl:
@@ -169,7 +165,7 @@ curl -i -X POST http://localhost:8080/auth/register \
 
 Ou pelo Swagger: procure `POST /auth/register`, clique em **Try it out** e envie o mesmo corpo.
 
-#### Corpo da requisição
+### Corpo da requisição
 
 | Campo | Obrigatório | Regra |
 |---|---|---|
@@ -179,7 +175,7 @@ Ou pelo Swagger: procure `POST /auth/register`, clique em **Try it out** e envie
 | `phone` | Sim | 10 ou 11 dígitos, apenas números (DDD + número) |
 | `password` | Sim | Entre 8 e 72 caracteres |
 
-#### Resposta esperada (200)
+### Resposta esperada (200)
 
 A senha nunca é devolvida. A `role` é a role padrão definida na entidade `UserEntity`; o cadastro não permite escolher a role.
 
@@ -194,7 +190,7 @@ A senha nunca é devolvida. A `role` é a role padrão definida na entidade `Use
 }
 ```
 
-#### Erros do cadastro
+### Erros do cadastro
 
 | Situação | Status |
 |---|---|
@@ -202,43 +198,6 @@ A senha nunca é devolvida. A `role` é a role padrão definida na entidade `Use
 | E-mail já cadastrado (`E-mail já cadastrado`) | 409 |
 
 > **Atenção ao e-mail:** o login normaliza o e-mail (remove espaços e converte para minúsculas) antes de autenticar. Cadastre sempre o e-mail em minúsculas, ou o login não encontrará o usuário.
-
-### Opção 2: inserindo direto no banco
-
-Útil para criar um usuário com uma role específica (por exemplo, `MANAGER`), já que o cadastro pelo endpoint usa a role padrão.
-
-A senha precisa estar armazenada em hash BCrypt. No PostgreSQL, você pode utilizar a extensão `pgcrypto`:
-
-```sql
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
-```
-
-Insira o usuário:
-
-```sql
-INSERT INTO users (
-    id,
-    name,
-    email,
-    cpf,
-    phone,
-    password,
-    role
-)
-VALUES (
-    gen_random_uuid(),
-    'Gerente Teste',
-    'manager@test.com',
-    '98765432100',
-    '83988888888',
-    crypt('senha1234', gen_salt('bf', 10)),
-    'MANAGER'
-);
-```
-
-O e-mail deve estar em minúsculas, pois o login normaliza o e-mail antes da autenticação.
-
-A role inserida deve existir no enum `UserRole` do projeto.
 
 ## 7. Executar a aplicação
 
