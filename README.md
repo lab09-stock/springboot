@@ -102,7 +102,15 @@ Os outros serviços da arquitetura (por exemplo, o Node.js) precisam da chave p�
 
 ## 4. Configurar as variáveis de ambiente
 
-Crie um arquivo `.env` na raiz do projeto:
+O repositório inclui o arquivo `.env.example` com todas as variáveis necessárias. Copie-o para `.env` na raiz do projeto e ajuste os valores:
+
+```bash
+cp .env.example .env
+```
+
+No Windows PowerShell: `Copy-Item .env.example .env`.
+
+Conteúdo do arquivo:
 
 ```properties
 DB_URL=jdbc:postgresql://localhost:5432/lab09
