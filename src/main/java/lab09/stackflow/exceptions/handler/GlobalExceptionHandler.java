@@ -1,6 +1,8 @@
 package lab09.stackflow.exceptions.handler;
 
 import jakarta.servlet.http.HttpServletRequest;
+import lab09.stackflow.exceptions.custom.EmailAlreadyExistsException;
+import lab09.stackflow.exceptions.custom.UserNotFoundException;
 import lab09.stackflow.exceptions.dto.StandardError;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -29,7 +31,7 @@ public class GlobalExceptionHandler {
     // Falha na autenticação da requisição
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<StandardError> authentication(AuthenticationException e, HttpServletRequest request) {
-        return build(HttpStatus.UNAUTHORIZED, "Authentication error", "Falha na autenticação", request);
+        return build(HttpStatus.UNAUTHORIZED, "Authentication error", "Authentication failed.", request);
     }
 
     // Token malformado, assinatura inválida ou expirado
@@ -39,14 +41,14 @@ public class GlobalExceptionHandler {
         boolean expired = description != null && description.toLowerCase().contains("expired");
 
         return expired
-                ? build(HttpStatus.UNAUTHORIZED, "Token expired", "Token expirado. Faça login novamente", request)
-                : build(HttpStatus.UNAUTHORIZED, "Invalid token", "Token inválido", request);
+                ? build(HttpStatus.UNAUTHORIZED, "Token expired", "Token expired. Please log in again.", request)
+                : build(HttpStatus.UNAUTHORIZED, "Invalid token", "Invalid token", request);
     }
 
     // Autenticado, mas sem permissão (rota por role ou @PreAuthorize)
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<StandardError> forbidden(AccessDeniedException e, HttpServletRequest request) {
-        return build(HttpStatus.FORBIDDEN, "Forbidden", "Você não tem permissão para acessar este recurso", request);
+        return build(HttpStatus.FORBIDDEN, "Forbidden", "You do not have permission to access this resource.", request);
     }
 
     // Credenciais inválidas (e-mail ou senha incorretos) - HTTP 401
@@ -57,9 +59,27 @@ public class GlobalExceptionHandler {
         return build(
                 HttpStatus.UNAUTHORIZED,
                 "Bad credentials",
-                "E-mail ou senha incorretos",
+                "Invalid email or password.",
                 request
         );
+    }
+
+    @ExceptionHandler(UserNotFoundException.class)
+    public ResponseEntity<StandardError> UserNotFound(UserNotFoundException e, HttpServletRequest request){
+        return build(
+                HttpStatus.NOT_FOUND,
+                "Not Found",
+        "User not find by ID",
+                request);
+    }
+
+    @ExceptionHandler(EmailAlreadyExistsException.class)
+    public ResponseEntity<StandardError> EmailAlreadyExists(EmailAlreadyExistsException e , HttpServletRequest request){
+        return build(
+                HttpStatus.CONFLICT,
+                e.getMessage(),
+                "Email already registered",
+                request);
     }
 
     private ResponseEntity<StandardError> build(HttpStatus status, String error, String message, HttpServletRequest request) {
