@@ -2,12 +2,17 @@ package lab09.stackflow.auth.service;
 
 import lab09.stackflow.auth.dto.LoginRequest;
 import lab09.stackflow.auth.dto.LoginResponse;
+import lab09.stackflow.exceptions.custom.EmailAlreadyExistsException;
+import lab09.stackflow.user.dto.UserRequest;
+import lab09.stackflow.user.dto.UserResponse;
 import lab09.stackflow.user.entities.UserEntity;
+import lab09.stackflow.user.repositories.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -15,6 +20,8 @@ import org.springframework.stereotype.Service;
 public class AuthService {
     private final JwtService jwtService;
     private final AuthenticationManager authenticationManager;
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
 
     public LoginResponse login(LoginRequest loginRequest) {
         String email = loginRequest.email().trim().toLowerCase();
@@ -31,5 +38,21 @@ public class AuthService {
         } catch (BadCredentialsException e) {
             throw new BadCredentialsException("E-mail ou senha incorretos");
         }
+    }
+
+    public UserResponse register(UserRequest userRequest){
+        if(userRepository.existsByEmail(userRequest.email())){
+            throw new EmailAlreadyExistsException();
+        }
+         UserEntity userEntity = new UserEntity(
+                 userRequest.name(),
+                 userRequest.email(),
+                 userRequest.cpf(),
+                 userRequest.phone(),
+                 passwordEncoder.encode(userRequest.password())
+         );
+         userRepository.save(userEntity);
+
+         return new UserResponse(userEntity);
     }
 }
