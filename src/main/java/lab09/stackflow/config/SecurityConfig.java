@@ -1,6 +1,6 @@
 package lab09.stackflow.config;
 
-import lab09.stackflow.exceptions.custom.SecurityExceptionDelegate;
+import lab09.stackflow.exceptions.SecurityExceptionDelegate;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;

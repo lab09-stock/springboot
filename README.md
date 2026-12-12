@@ -194,7 +194,7 @@ A senha nunca é devolvida. A `role` é a role padrão definida na entidade `Use
   "email": "user@test.com",
   "cpf": "12345678901",
   "phone": "83999999999",
-  "role": "USER"
+  "role": "OPERATOR"
 }
 ```
 

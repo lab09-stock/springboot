@@ -59,7 +59,7 @@ class AuthResourceTest {
         Jwt jwt = jwtDecoder.decode(token);
 
         assertEquals("user@test.com", jwt.getSubject());
-        assertEquals("MANAGER", jwt.getClaimAsString("role"));
+        assertEquals("OPERATOR", jwt.getClaimAsString("role"));
         assertEquals("StackFlow", jwt.getClaimAsString("iss"));
     }
 
@@ -77,7 +77,7 @@ class AuthResourceTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(createLoginRequest("user@test.com", "errada")))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.message").value("E-mail ou senha incorretos"));
+                .andExpect(jsonPath("$.message").value("Invalid email or password."));
     }
 
     @Test

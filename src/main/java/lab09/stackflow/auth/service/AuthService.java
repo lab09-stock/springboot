@@ -41,12 +41,13 @@ public class AuthService {
     }
 
     public UserResponse register(UserRequest userRequest){
-        if(userRepository.existsByEmail(userRequest.email())){
+        String email = userRequest.email().trim().toLowerCase();
+        if(userRepository.existsByEmail(email)){
             throw new EmailAlreadyExistsException();
         }
          UserEntity userEntity = new UserEntity(
                  userRequest.name(),
-                 userRequest.email(),
+                 email,
                  userRequest.cpf(),
                  userRequest.phone(),
                  passwordEncoder.encode(userRequest.password())

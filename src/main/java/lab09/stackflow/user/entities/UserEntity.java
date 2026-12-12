@@ -36,7 +36,7 @@ public class UserEntity {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    private UserRole role = UserRole.MANAGER;
+    private UserRole role = UserRole.OPERATOR;
 
     public UserEntity(String name, String email, String cpf, String phone, String password) {
         this.name = name;

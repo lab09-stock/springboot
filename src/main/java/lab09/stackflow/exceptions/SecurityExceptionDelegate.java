@@ -1,4 +1,4 @@
-package lab09.stackflow.exceptions.custom;
+package lab09.stackflow.exceptions;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
