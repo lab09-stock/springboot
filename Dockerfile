@@ -1,3 +1,4 @@
+
 FROM eclipse-temurin:25-jdk AS build
 WORKDIR /workspace
 
@@ -18,5 +19,5 @@ COPY --from=build /workspace/target/*.jar app.jar
 RUN mkdir -p /app/keys && chown -R spring:spring /app
 USER spring
 
-EXPOSE 8080
-ENTRYPOINT ["java", "-jar", "app.jar"]
+EXPOSE 10000
+ENTRYPOINT ["sh", "-c", "java -Dserver.port=${PORT:-10000} -jar app.jar"]
