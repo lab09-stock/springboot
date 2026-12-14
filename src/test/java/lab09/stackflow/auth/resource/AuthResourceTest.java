@@ -1,6 +1,7 @@
 package lab09.stackflow.auth.resource;
 
 import com.jayway.jsonpath.JsonPath;
+import lab09.stackflow.auth.repositories.RefreshTokenRepository;
 import lab09.stackflow.user.entities.UserEntity;
 import lab09.stackflow.user.repositories.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,9 +30,12 @@ class AuthResourceTest {
     @Autowired UserRepository userRepository;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired JwtDecoder jwtDecoder;
+    @Autowired RefreshTokenRepository refreshTokenRepository;
+
 
     @BeforeEach
     void setUp() {
+        refreshTokenRepository.deleteAll();
         userRepository.deleteAll();
         userRepository.save(new UserEntity(
                 "Usuário Teste", "user@test.com", "12345678901", "83999999999",
