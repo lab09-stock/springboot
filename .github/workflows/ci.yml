@@ -1,3 +1,4 @@
+
 name: StackFlow CI
 
 on:
@@ -12,6 +13,23 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-latest
+
+    env:
+      SPRING_PROFILES_ACTIVE: test
+
+      DB_URL: jdbc:postgresql://localhost:5432/lab09_test
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+
+      JWT_EXPIRATION: 3600
+      JWT_REFRESH_EXPIRATION: 604800
+
+      COOKIE_SECURE: false
+
+      JWT_PRIVATE_KEY_PATH: ./keys/private.pem
+      JWT_PUBLIC_KEY_PATH: ./keys/public.pem
+
+      BASE_URL: http://localhost:8080
 
     services:
       postgres:
@@ -63,20 +81,25 @@ jobs:
 
       - name: Run Java tests
         run: mvn -B clean verify
-        env:
-          SPRING_PROFILES_ACTIVE: test
 
-          DB_URL: jdbc:postgresql://localhost:5432/lab09_test
-          DB_USERNAME: postgres
-          DB_PASSWORD: postgres
+      - name: Start Spring Boot application
+        run: |
+          nohup mvn -B spring-boot:run > app.log 2>&1 &
 
-          JWT_EXPIRATION: 3600
-          JWT_REFRESH_EXPIRATION: 604800
+      - name: Wait for API
+        run: |
+          for i in {1..60}; do
+            if curl -fsS http://localhost:8080/health; then
+              echo "API está disponível!"
+              exit 0
+            fi
 
-          COOKIE_SECURE: false
+            sleep 2
+          done
 
-          JWT_PRIVATE_KEY_PATH: ./keys/private.pem
-          JWT_PUBLIC_KEY_PATH: ./keys/public.pem
+          echo "API não iniciou a tempo."
+          cat app.log
+          exit 1
 
       - name: Run Node tests
         run: node --test "src/test/node/*.test.mjs"
