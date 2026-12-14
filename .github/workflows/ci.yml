@@ -29,6 +29,9 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Grant execute permission
+        run: chmod +x mvnw
+
       - name: Run Java tests
         run: ./mvnw -B clean verify
 
