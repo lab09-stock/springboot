@@ -78,4 +78,4 @@ jobs:
           JWT_PUBLIC_KEY_PATH: ./keys/public.pem
 
       - name: Run Node tests
-        run: node --test "test/node/**/*.test.js"
+        run: node --test test/node/*.test.mjs
