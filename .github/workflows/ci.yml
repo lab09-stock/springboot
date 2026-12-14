@@ -14,6 +14,21 @@ jobs:
   tests:
     runs-on: ubuntu-latest
 
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: stackflow
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
     steps:
       - uses: actions/checkout@v4
 
@@ -32,8 +47,28 @@ jobs:
       - name: Grant execute permission
         run: chmod +x mvnw
 
+      - name: Generate RSA test keys
+        run: |
+          mkdir -p keys
+          openssl genpkey -algorithm RSA \
+            -pkeyopt rsa_keygen_bits:2048 \
+            -out keys/private.pem
+
+          openssl rsa -pubout \
+            -in keys/private.pem \
+            -out keys/public.pem
+
       - name: Run Java tests
         run: ./mvnw -B clean verify
+        env:
+          DB_URL: ${{ vars.DB_URL }}
+          DB_USERNAME: ${{ vars.DB_USERNAME }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          JWT_EXPIRATION: ${{ vars.JWT_EXPIRATION }}
+          JWT_REFRESH_EXPIRATION: ${{ vars.JWT_REFRESH_EXPIRATION }}
+          COOKIE_SECURE: ${{ vars.COOKIE_SECURE }}
+          JWT_PRIVATE_KEY_PATH: ./keys/private.pem
+          JWT_PUBLIC_KEY_PATH: ./keys/public.pem
 
       - name: Run Node tests
         run: node --test test/node/**/*.test.js
