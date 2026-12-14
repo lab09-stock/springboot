@@ -1,4 +1,3 @@
-
 name: StackFlow CI
 
 on:
@@ -78,4 +77,4 @@ jobs:
           JWT_PUBLIC_KEY_PATH: ./keys/public.pem
 
       - name: Run Node tests
-        run: node --test "test/node/*.test.mjs"
+        run: node --test "src/test/node/*.test.mjs"
