@@ -2,9 +2,11 @@ package lab09.stackflow.exceptions.handler;
 
 import jakarta.servlet.http.HttpServletRequest;
 import lab09.stackflow.exceptions.custom.EmailAlreadyExistsException;
+import lab09.stackflow.exceptions.custom.InvalidCurrentPasswordException;
 import lab09.stackflow.exceptions.custom.UserNotFoundException;
 import lab09.stackflow.exceptions.dto.StandardError;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -80,6 +82,11 @@ public class GlobalExceptionHandler {
                 e.getMessage(),
                 "Email already registered",
                 request);
+    }
+
+    @ExceptionHandler(InvalidCurrentPasswordException.class)
+    public ProblemDetail handle(InvalidCurrentPasswordException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 
     private ResponseEntity<StandardError> build(HttpStatus status, String error, String message, HttpServletRequest request) {
