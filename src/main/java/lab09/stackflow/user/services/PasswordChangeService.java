@@ -1,6 +1,7 @@
 package lab09.stackflow.user.services;
 
 import lab09.stackflow.exceptions.custom.InvalidVerificationCodeException;
+import lab09.stackflow.exceptions.custom.SamePasswordException;
 import lab09.stackflow.exceptions.custom.UserNotFoundException;
 import lab09.stackflow.user.dto.ConfirmPasswordChangeRequest;
 import lab09.stackflow.user.dto.RequestPasswordChangeRequest;
@@ -35,11 +36,15 @@ public class PasswordChangeService {
     private final RefreshTokenRevoker refreshTokenRevoker;
     private final MailService mailService;
 
-    /** Passo 1: valida as senhas, gera o código e envia por e-mail. */
+    /** Valida as senhas, gera o código e envia por e-mail. */
     @Transactional
     public void requestCode(UUID userId, RequestPasswordChangeRequest request) {
         UserEntity user = userRepository.findById(userId)
                 .orElseThrow(() -> new UserNotFoundException(userId));
+
+        if (passwordEncoder.matches(request.newPassword(), user.getPassword())) {
+            throw new SamePasswordException();
+        }
 
         Instant now = Instant.now();
         PasswordChangeCodeEntity pending = codeRepository.findByUserIdForUpdate(userId)
@@ -69,7 +74,7 @@ public class PasswordChangeService {
     }
 
     /**
-     * Passo 2: confere o código e aplica a nova senha.
+     * Confere o código e aplica a nova senha.
      * noRollbackFor: sem isso o rollback desfaria o incremento de tentativas
      * e o limite de 5 chutes nunca valeria.
      */
