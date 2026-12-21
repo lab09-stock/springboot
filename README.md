@@ -1,4 +1,4 @@
-# StackFlow (lab09)
+# StackFlow
 
 API REST com autenticação via JWT, construída com Spring Boot 4, Spring Security (OAuth2 Resource Server), JPA/Hibernate e PostgreSQL. Inclui refresh tokens com rotação, atualização de perfil e troca de senha com confirmação por código enviado por e-mail.
 
@@ -7,74 +7,89 @@ API REST com autenticação via JWT, construída com Spring Boot 4, Spring Secur
 - Java 25
 - Spring Boot 4.2.0 (Web MVC, Data JPA, Security, Validation, Actuator, Mail)
 - Spring Security OAuth2 Resource Server
-- PostgreSQL 17
 - JWT assinado com RS256 (Nimbus)
-- Refresh tokens opacos, guardados com hash SHA-256 e enviados em cookie
+- Refresh tokens opacos, armazenados com hash SHA-256, com rotação e detecção de reuso
+- BCrypt para hash de senhas
 - Envio de e-mail via SMTP (Gmail em desenvolvimento)
+- PostgreSQL 17
+- Maven Wrapper
+- Springdoc OpenAPI / Swagger UI
+- Node.js para testes de integração HTTP
 - Flyway (previsto para gerenciamento de migrations; atualmente desabilitado)
-- springdoc-openapi (Swagger UI)
-- Maven (wrapper incluso: `mvnw`)
+
+> O Flyway está desabilitado no momento. O gerenciamento do schema é feito pelo Hibernate.
+
+## Funcionalidades
+
+- Cadastro e autenticação de usuários.
+- Autorização baseada em roles.
+- Geração e validação de JWT com RS256.
+- Refresh tokens armazenados no banco somente como hash SHA-256.
+- Rotação automática de refresh tokens.
+- Detecção de reutilização de tokens e revogação das sessões.
+- Logout com revogação da sessão atual.
+- Atualização de perfil (nome e e-mail).
+- Troca de senha com confirmação por código enviado ao e-mail, revogando todas as sessões ao final.
+- Cookies HttpOnly com configuração de Secure e SameSite.
+- Proteção de endpoints com CORS e validação de Origin.
+- Limpeza agendada de refresh tokens expirados.
+- Documentação interativa com Swagger.
+- Testes automatizados com Java e Node.js.
 
 ## Pré-requisitos
 
-- JDK 25 ou superior
-- PostgreSQL rodando em `localhost:5432`
-- OpenSSL para geração das chaves RSA
-- Uma conta de e-mail com SMTP para o envio dos códigos (veja a [seção 5](#5-configurar-o-envio-de-e-mail))
-- Git
-- (Opcional) Postman ou Swagger para testar
+- JDK 25 ou superior.
+- PostgreSQL 17.
+- OpenSSL para geração das chaves RSA.
+- Node.js 20 ou superior (para os testes de integração).
+- Conta de e-mail com SMTP configurado (para o envio dos códigos).
+- Git.
+- (Opcional) Postman ou Swagger para testar a API.
 
-Não é necessário instalar o Maven, pois o projeto utiliza o Maven Wrapper.
+O Maven não precisa ser instalado, pois o projeto inclui o Maven Wrapper.
 
-## 1. Clonar o projeto
+## Configuração
+
+### 1. Clonar o repositório
 
 ```bash
 git clone <url-do-repositorio>
 cd lab09
 ```
 
-## 2. Criar os bancos de dados
+### 2. Criar os bancos de dados
 
-No `psql` ou pgAdmin, crie o banco principal:
+Crie os bancos principal e de testes no PostgreSQL:
 
 ```sql
 CREATE DATABASE lab09;
-```
-
-Para os testes automatizados, crie também um banco separado:
-
-```sql
 CREATE DATABASE lab09_test;
 ```
 
-Os testes utilizam o banco `lab09_test`, evitando alterações nos dados do banco principal.
+O banco `lab09_test` é utilizado pelos testes automatizados, mantendo os dados de desenvolvimento separados.
 
-## 3. Gerar as chaves RSA
+### 3. Gerar as chaves RSA
 
-O projeto utiliza o algoritmo **RS256**, que trabalha com um par de chaves assimétricas:
+A aplicação utiliza RS256, que trabalha com duas chaves:
 
-- `private.pem`: utilizada pelo Spring Boot para assinar os tokens JWT. Deve permanecer secreta.
-- `public.pem`: utilizada para verificar a assinatura dos tokens. Pode ser compartilhada com outros serviços, como o Node.js.
+- **Chave privada:** utilizada para assinar os JWTs. Deve permanecer secreta.
+- **Chave pública:** utilizada para validar a assinatura dos JWTs por outros serviços.
 
-Na raiz do projeto, crie a pasta `keys`:
+Crie a pasta e gere as chaves:
 
 ```bash
 mkdir keys
+
+openssl genpkey -algorithm RSA \
+  -out keys/private.pem \
+  -pkeyopt rsa_keygen_bits:2048
+
+openssl pkey -in keys/private.pem \
+  -pubout \
+  -out keys/public.pem
 ```
 
-Gere a chave privada:
-
-```bash
-openssl genpkey -algorithm RSA -out keys/private.pem -pkeyopt rsa_keygen_bits:2048
-```
-
-Gere a chave pública correspondente:
-
-```bash
-openssl pkey -in keys/private.pem -pubout -out keys/public.pem
-```
-
-A estrutura esperada será:
+Estrutura esperada:
 
 ```text
 lab09/
@@ -88,33 +103,25 @@ lab09/
 └── pom.xml
 ```
 
-**Importante:** nunca envie `private.pem` ao GitHub. A chave pública pode ser compartilhada com os microsserviços responsáveis pela validação dos tokens.
+**Importante:** não versione a pasta `keys/` nem o arquivo `.env`. As chaves devem ser geradas localmente ou configuradas de forma segura no ambiente de implantação.
 
-O `.gitignore` deve conter:
+Outros serviços podem obter a chave pública pelo endpoint `GET /auth/public-key` (veja [Integração com outros microsserviços](#integração-com-outros-microsserviços)) ou copiando `keys/public.pem`.
 
-```gitignore
-.env
-keys/private.pem
-```
+### 4. Configurar as variáveis de ambiente
 
-### Compartilhamento da chave pública
-
-Os outros serviços da arquitetura (por exemplo, o Node.js) precisam da chave pública para validar os JWTs emitidos pelo Spring Boot, sem conhecer a chave privada. Há duas formas de obtê-la:
-
-- **Pelo endpoint da API (recomendado):** `GET /auth/public-key` devolve a chave em formato PEM. Veja a seção [Integração com outros microsserviços](#13-integração-com-outros-microsserviços).
-- **Pelo arquivo:** copiando `keys/public.pem`.
-
-## 4. Configurar as variáveis de ambiente
-
-O repositório inclui o arquivo `.env.example` com todas as variáveis necessárias. Copie-o para `.env` na raiz do projeto e ajuste os valores:
+Copie o arquivo de exemplo:
 
 ```bash
 cp .env.example .env
 ```
 
-No Windows PowerShell: `Copy-Item .env.example .env`.
+No Windows PowerShell:
 
-Conteúdo do arquivo:
+```powershell
+Copy-Item .env.example .env
+```
+
+Configure os valores:
 
 ```properties
 # PostgreSQL
@@ -133,20 +140,21 @@ MAIL_USERNAME=seuemail@gmail.com
 MAIL_PASSWORD=SENHA_DE_APP_DO_GMAIL
 MAIL_FROM=seuemail@gmail.com
 
-# Cookies
-COOKIE_SECURE=false
-
 # CORS
 CORS_ALLOWED_ORIGINS=http://localhost:3000
+
+# Cookies
+COOKIE_SECURE=false
+COOKIE_SAME_SITE=Strict
 ```
 
-O arquivo `application.properties` importa automaticamente o `.env`, caso ele exista:
+O `application.properties` importa automaticamente o arquivo `.env`, caso exista:
 
 ```properties
 spring.config.import=optional:file:.env[.properties]
 ```
 
-As variáveis utilizadas pela aplicação são:
+#### Variáveis disponíveis
 
 | Variável | Obrigatória | Padrão | Descrição |
 |---|---|---|---|
@@ -158,18 +166,25 @@ As variáveis utilizadas pela aplicação são:
 | `JWT_EXPIRATION` | Não | `900` | Validade do access token, em segundos |
 | `JWT_REFRESH_EXPIRATION` | Não | `604800` | Validade do refresh token, em segundos (7 dias) |
 | `MAIL_USERNAME` | Sim | - | Usuário do SMTP (e-mail da conta remetente) |
-| `MAIL_PASSWORD` | Sim | - | Senha do SMTP (no Gmail, uma **senha de app**) |
+| `MAIL_PASSWORD` | Sim | - | Senha do SMTP (no Gmail, uma senha de app) |
 | `MAIL_FROM` | Não | `MAIL_USERNAME` | Endereço exibido como remetente |
-| `COOKIE_SECURE` | Não | `true` | Marca o cookie do refresh token como `Secure`. Use `false` apenas em desenvolvimento local (HTTP) |
-| `CORS_ALLOWED_ORIGINS` | Não | `http://localhost:3000` | Origens permitidas pelo CORS (separadas por vírgula) |
+| `COOKIE_SECURE` | Não | `true` | Define o atributo Secure do cookie |
+| `COOKIE_SAME_SITE` | Não | Conforme configuração da aplicação | Define o atributo SameSite: `Strict`, `Lax` ou `None` |
+| `CORS_ALLOWED_ORIGINS` | Não | `http://localhost:3000` | Origens permitidas pelo CORS, separadas por vírgula |
 
-> `COOKIE_SECURE` tem padrão `true`. Em `http://localhost` o navegador não envia cookies `Secure`, então no `.env` de desenvolvimento ele deve ser `false`. Em produção, mantenha `true` e use HTTPS.
+**Configuração dos cookies e do CORS:**
+
+- Desenvolvimento HTTP: `COOKIE_SECURE=false`.
+- Produção HTTPS: `COOKIE_SECURE=true`.
+- `SameSite=None` exige `COOKIE_SECURE=true`.
+- Não utilize `*` em `CORS_ALLOWED_ORIGINS`.
+- Em produção, configure explicitamente todas as variáveis.
 
 > Nunca commite o arquivo `.env` nem credenciais reais. Mantenha-o no `.gitignore`. Se uma senha de app ou senha de banco for exposta, revogue e gere outra.
 
-## 5. Configurar o envio de e-mail
+### 5. Configurar o envio de e-mail
 
-A troca de senha envia um código de 6 dígitos para o e-mail do usuário. A aplicação usa SMTP, configurado em `application.properties`:
+A troca de senha envia um código de 6 dígitos para o e-mail do usuário. A aplicação utiliza SMTP, configurado em `application.properties`:
 
 ```properties
 spring.mail.host=smtp.gmail.com
@@ -183,24 +198,24 @@ spring.mail.properties.mail.smtp.starttls.required=true
 app.mail.from=${MAIL_FROM:${MAIL_USERNAME}}
 ```
 
-### Gmail
+#### Gmail
 
-A senha normal da conta **não funciona** no SMTP. É preciso:
+A senha normal da conta não funciona no SMTP. É necessário:
 
-1. Ativar a **verificação em duas etapas** na conta Google.
-2. Em *Conta Google → Segurança → Senhas de app*, gerar uma senha de app.
-3. Colocar a senha de 16 caracteres em `MAIL_PASSWORD`, **sem espaços**.
-4. Manter `MAIL_FROM` igual a `MAIL_USERNAME`, pois o Gmail reescreve ou rejeita outros remetentes.
+1. Ativar a verificação em duas etapas na conta Google.
+2. Em Conta Google → Segurança → Senhas de app, gerar uma senha de app.
+3. Colocar a senha de 16 caracteres em `MAIL_PASSWORD`, sem espaços.
+4. Manter `MAIL_FROM` igual a `MAIL_USERNAME`.
 
-### Desenvolvimento sem conta real (opcional)
+#### Desenvolvimento sem conta real (opcional)
 
-Para testar sem enviar e-mails de verdade, rode o MailHog:
+Para testar sem enviar e-mails de verdade, é possível utilizar o MailHog:
 
 ```bash
 docker run -p 1025:1025 -p 8025:8025 mailhog/mailhog
 ```
 
-E sobrescreva as propriedades no `.env` (o `.env` é carregado como arquivo `.properties` e tem precedência sobre o `application.properties`):
+Sobrescreva as propriedades SMTP no `.env` (ele é carregado como arquivo `.properties` e tem precedência sobre o `application.properties`):
 
 ```properties
 spring.mail.host=localhost
@@ -212,25 +227,29 @@ spring.mail.properties.mail.smtp.starttls.required=false
 
 Os e-mails ficam visíveis em `http://localhost:8025`.
 
-### Erro `PKIX path building failed`
+#### Erro `PKIX path building failed`
 
-Se o envio falhar com `Could not convert socket to TLS` e `PKIX path building failed`, o Java não confia no certificado apresentado pelo servidor SMTP. A causa mais comum é um **antivírus com varredura de e-mail/SSL** (Avast, Kaspersky, ESET, Bitdefender) ou um proxy de rede corporativa ou de faculdade. Soluções:
+Se o envio falhar com `Could not convert socket to TLS` e `PKIX path building failed`, o Java não confia no certificado apresentado pelo servidor SMTP. Possíveis causas incluem antivírus com inspeção SSL, proxy de rede ou problemas no truststore do Java.
 
-- Desativar a varredura de e-mail/SSL do antivírus, ou excluir o `java.exe` dela.
-- Importar o certificado raiz no truststore do Java:
+Soluções:
 
-  ```bash
-  keytool -importcert -alias smtp-ca -file certificado.crt \
-    -keystore "$JAVA_HOME/lib/security/cacerts" -storepass changeit
-  ```
+- Desativar a inspeção SSL/e-mail do antivírus ou excluir o `java.exe` dela.
+- Importar o certificado raiz confiável no truststore do Java, quando apropriado:
 
-- Somente em desenvolvimento, confiar no host sem validar o certificado (desativa a proteção contra interceptação, **nunca use em produção**):
+```bash
+keytool -importcert -alias smtp-ca -file certificado.crt \
+  -keystore "$JAVA_HOME/lib/security/cacerts" -storepass changeit
+```
 
-  ```properties
-  spring.mail.properties.mail.smtp.ssl.trust=smtp.gmail.com
-  ```
+- Somente em desenvolvimento, confiar diretamente no host SMTP:
 
-## 6. Configuração do banco de dados
+```properties
+spring.mail.properties.mail.smtp.ssl.trust=smtp.gmail.com
+```
+
+> Essa última configuração flexibiliza a validação do certificado. Não é recomendada para produção.
+
+### 6. Banco de dados e schema
 
 O Hibernate está configurado com:
 
@@ -242,126 +261,112 @@ Essa configuração permite que o Hibernate crie e atualize automaticamente o sc
 
 > `ddl-auto=update` é cômodo em desenvolvimento, mas não é recomendado em produção. Nesse caso, habilite o Flyway e versione o schema em migrations.
 
-## 7. Criar um usuário
+### 7. Executar a aplicação
 
-Com a aplicação em execução (veja a [seção 8](#8-executar-a-aplicação)), utilize `POST /auth/register`. A rota é pública e a senha é armazenada com hash BCrypt automaticamente.
-
-Pelo curl:
-
-```bash
-curl -i -X POST http://localhost:8080/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Usuário Teste",
-    "email": "user@test.com",
-    "cpf": "12345678901",
-    "phone": "83999999999",
-    "password": "senha1234"
-  }'
-```
-
-Ou pelo Swagger: procure `POST /auth/register`, clique em **Try it out** e envie o mesmo corpo.
-
-### Corpo da requisição
-
-| Campo | Obrigatório | Regra |
-|---|---|---|
-| `name` | Sim | Até 100 caracteres |
-| `email` | Sim | E-mail válido, até 254 caracteres. Deve ser único |
-| `cpf` | Sim | Exatamente 11 dígitos, apenas números (sem pontos ou traço) |
-| `phone` | Sim | 10 ou 11 dígitos, apenas números (DDD + número) |
-| `password` | Sim | Entre 8 e 72 caracteres |
-
-### Resposta esperada (200)
-
-A senha nunca é devolvida. A `role` é a role padrão definida na entidade `UserEntity`; o cadastro não permite escolher a role.
-
-```json
-{
-  "id": "3f1c2b9e-8a47-4c1e-9d55-0a6b7c2e1f10",
-  "name": "Usuário Teste",
-  "email": "user@test.com",
-  "cpf": "12345678901",
-  "phone": "83999999999",
-  "role": "OPERATOR"
-}
-```
-
-### Erros do cadastro
-
-| Situação | Status |
-|---|---|
-| Campo ausente, vazio ou fora das regras da tabela acima | 400 |
-| E-mail já cadastrado (`E-mail já cadastrado`) | 409 |
-
-> **Atenção ao e-mail:** o login normaliza o e-mail (remove espaços e converte para minúsculas) antes de autenticar. Cadastre sempre o e-mail em minúsculas, ou o login não encontrará o usuário. O `PATCH /users/me` já normaliza o e-mail para minúsculas automaticamente.
-
-## 8. Executar a aplicação
-
-No Linux ou macOS:
+Linux, macOS ou Git Bash:
 
 ```bash
 ./mvnw spring-boot:run
 ```
 
-No Windows PowerShell:
+Windows PowerShell:
 
 ```powershell
 .\mvnw.cmd spring-boot:run
 ```
 
-Ou pelo IntelliJ, execute a classe `StackflowApplication`.
+Também é possível executar a classe `Lab09Application` pelo IntelliJ.
 
 A API estará disponível em:
 
+```text
 http://localhost:8080
-
-## 9. Documentação da API
-
-A documentação interativa está disponível pelo Swagger UI:
-
-http://localhost:8080/swagger-ui/index.html
-
-No Swagger, você pode visualizar os endpoints, consultar os contratos da API e executar requisições. Para as rotas privadas, clique em **Authorize** e informe o token JWT obtido no login.
-
-## 10. Rotas públicas e privadas
-
-A API é **privada por padrão**: qualquer rota que não esteja na lista de rotas públicas exige um JWT válido.
-
-| Método | Rota | Acesso | Descrição |
-|---|---|---|---|
-| `POST` | `/auth/register` | Público | Cadastra um novo usuário |
-| `POST` | `/auth/login` | Público | Autentica e retorna o JWT (e o refresh token em cookie) |
-| `GET` | `/auth/public-key` | Público | Chave pública (PEM) para validação dos tokens |
-| `GET` | `/health` | Público | Estado da aplicação |
-| `GET` | `/swagger-ui/**`, `/v3/api-docs/**` | Público | Documentação da API |
-| `GET` | `/auth/me` | **Privado** | Dados do usuário dono do token |
-| `GET` | `/users` | **Privado** | Lista usuários (sem `size`, lista tudo; com `size` e `page`, pagina) |
-| `GET` | `/users/{id}` | **Privado** | `MANAGER` ou o próprio usuário |
-| `PATCH` | `/users/me` | **Privado** | Atualiza nome e/ou e-mail do usuário logado |
-| `POST` | `/users/me/password/code` | **Privado** | Passo 1 da troca de senha: envia o código por e-mail |
-| `PATCH` | `/users/me/password` | **Privado** | Passo 2 da troca de senha: confirma o código |
-| `*` | Demais rotas | **Privado** | Exigem `Authorization: Bearer <token>` |
-
-### Autorização por role
-
-O JWT carrega a claim `role` (por exemplo, `MANAGER`), que o Spring converte na authority `ROLE_MANAGER`. Para restringir uma rota por perfil, use `@PreAuthorize` no controller ou service (o `@EnableMethodSecurity` já está habilitado):
-
-```java
-@PreAuthorize("hasRole('MANAGER')")
-@GetMapping("/relatorios")
-public ResponseEntity<?> relatorios() { ... }
 ```
 
-Usuário autenticado sem a role exigida recebe `403 Forbidden`.
+Para criar o primeiro usuário, utilize o endpoint de [cadastro](#cadastro).
 
-## 11. Testar a autenticação
+## Documentação da API
 
-Os exemplos abaixo usam o usuário criado na [seção 7](#7-criar-um-usuário).
+A documentação interativa está disponível pelo Swagger:
 
-### Login pelo Swagger
+[http://localhost:8080/swagger-ui/index.html](http://localhost:8080/swagger-ui/index.html)
 
-Procure `POST /auth/login`, clique em **Try it out** e envie:
+No Swagger, é possível consultar os endpoints, visualizar os contratos e executar requisições.
+
+Para acessar rotas privadas, utilize o botão **Authorize** e informe o access token obtido no login.
+
+## Endpoints
+
+A API é privada por padrão. Apenas os endpoints explicitamente configurados como públicos dispensam autenticação.
+
+| Método | Endpoint | Acesso | Descrição |
+|---|---|---|---|
+| `POST` | `/auth/register` | Público | Cadastro de usuário |
+| `POST` | `/auth/login` | Público | Autenticação |
+| `POST` | `/auth/refresh` | Público + cookie | Renovação da sessão |
+| `POST` | `/auth/logout` | Público + cookie | Encerramento da sessão |
+| `GET` | `/auth/public-key` | Público | Disponibiliza a chave pública |
+| `GET` | `/auth/me` | Privado | Consulta o usuário autenticado |
+| `GET` | `/users` | Privado | Lista usuários (sem `size`, lista tudo; com `size` e `page`, pagina) |
+| `GET` | `/users/{id}` | Privado | Consulta um usuário (`MANAGER` ou o próprio usuário) |
+| `PATCH` | `/users/me` | Privado | Atualiza nome e/ou e-mail do usuário logado |
+| `POST` | `/users/me/password/code` | Privado | Troca de senha, etapa 1: envia o código por e-mail |
+| `PATCH` | `/users/me/password` | Privado | Troca de senha, etapa 2: confirma o código |
+| `GET` | `/health` | Público | Verifica o estado da aplicação |
+| `GET` | `/swagger-ui/**` | Público | Documentação Swagger |
+| `GET` | `/v3/api-docs/**` | Público | Especificação OpenAPI |
+
+As demais rotas exigem:
+
+```http
+Authorization: Bearer <access_token>
+```
+
+### Cadastro
+
+```http
+POST /auth/register
+```
+
+Exemplo de requisição:
+
+```json
+{
+  "name": "Usuário Teste",
+  "email": "user@test.com",
+  "cpf": "12345678901",
+  "phone": "83999999999",
+  "password": "senha1234"
+}
+```
+
+Regras:
+
+| Campo | Validação |
+|---|---|
+| `name` | Obrigatório, até 100 caracteres |
+| `email` | Obrigatório, válido, até 254 caracteres e único |
+| `cpf` | Obrigatório, 11 dígitos (apenas números) |
+| `phone` | Obrigatório, 10 ou 11 dígitos (DDD + número) |
+| `password` | Obrigatório, entre 8 e 72 caracteres |
+
+A senha é armazenada com BCrypt e nunca é devolvida. A role padrão é definida pela aplicação e não pode ser escolhida durante o cadastro.
+
+| Resposta | Significado |
+|---|---|
+| 200 | Cadastro realizado |
+| 400 | Dados inválidos |
+| 409 | E-mail já cadastrado |
+
+> **Atenção ao e-mail:** o login normaliza o e-mail (remove espaços e converte para minúsculas) antes de autenticar. Cadastre sempre o e-mail em minúsculas, ou o login não encontrará o usuário. O `PATCH /users/me` já normaliza o e-mail para minúsculas automaticamente.
+
+### Login
+
+```http
+POST /auth/login
+```
+
+Requisição:
 
 ```json
 {
@@ -370,15 +375,7 @@ Procure `POST /auth/login`, clique em **Try it out** e envie:
 }
 ```
 
-### Login pelo curl
-
-```bash
-curl -i -X POST http://localhost:8080/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"email":"user@test.com","password":"senha1234"}'
-```
-
-### Resposta esperada (200)
+Resposta:
 
 ```json
 {
@@ -388,51 +385,131 @@ curl -i -X POST http://localhost:8080/auth/login \
 }
 ```
 
-O `expiresInSeconds` reflete o valor de `JWT_EXPIRATION` (padrão `900`, ou `3600` se você usar o `.env.example`). Além do access token, o login envia o **refresh token** no header `Set-Cookie`. Veja a seção [Refresh tokens](#refresh-tokens).
+O `expiresInSeconds` reflete o valor de `JWT_EXPIRATION`.
 
-### Utilizar o token
+O login retorna:
 
-Nas rotas protegidas, envie o header:
+- Access token no corpo da resposta.
+- Refresh token em um cookie `HttpOnly`.
+
+O refresh token nunca é retornado no corpo da resposta.
+
+### Consultar usuário autenticado
 
 ```http
-Authorization: Bearer <accessToken>
+GET /auth/me
 ```
 
-### Consultar o usuário autenticado (`GET /auth/me`)
-
-Retorna os dados do usuário dono do token, lidos diretamente das claims do JWT (sem consulta ao banco).
-
-```bash
-curl -i http://localhost:8080/auth/me \
-  -H "Authorization: Bearer <accessToken>"
-```
-
-Resposta esperada (200):
-
-```json
-{
-  "email": "user@test.com",
-  "name": "Usuário Teste",
-  "role": "USER"
-}
-```
-
-O frontend pode usar esse endpoint para descobrir quem está logado, exibir os dados do usuário, liberar ou esconder telas conforme a role e verificar se o token ainda é válido.
+Requer access token válido. Retorna os dados do usuário autenticado, obtidos diretamente das claims do JWT (sem consulta ao banco).
 
 > Como esses dados vêm das claims, após trocar nome ou e-mail em `PATCH /users/me` o access token atual continua com os valores antigos até expirar ou ser renovado.
 
-### Refresh tokens
+### Renovar sessão
 
-- O refresh token é um valor aleatório de 256 bits, entregue ao cliente em **cookie** (`Set-Cookie`). No banco, só é guardado o **hash SHA-256**, nunca o valor original.
-- Sua validade é definida por `JWT_REFRESH_EXPIRATION` (padrão 7 dias).
-- A cada renovação o token é **rotacionado**: o atual é revogado e um novo é emitido.
-- Se um token **já revogado** for reutilizado, a API entende como possível roubo e **revoga todas as sessões** do usuário.
-- A troca de senha também revoga todos os refresh tokens do usuário e limpa o cookie. Depois dela, é necessário fazer login novamente. O access token continua válido até expirar.
-- Com `COOKIE_SECURE=true`, o cookie só é enviado por HTTPS. Em desenvolvimento local, use `COOKIE_SECURE=false`.
+```http
+POST /auth/refresh
+```
+
+Utiliza o refresh token presente no cookie `refresh_token`.
+
+A cada renovação:
+
+1. O refresh token atual é validado.
+2. O token utilizado é revogado.
+3. Um novo refresh token é gerado.
+4. Um novo access token é emitido.
+5. O novo refresh token é enviado no cookie.
+
+Se um refresh token já utilizado for apresentado novamente, a aplicação identifica o possível reuso e revoga todas as sessões do usuário.
+
+### Logout
+
+```http
+POST /auth/logout
+```
+
+Revoga somente o refresh token da sessão atual e remove o cookie do navegador.
+
+- Não exige access token válido.
+- Retorna `204 No Content`.
+- É idempotente.
+- As demais sessões do usuário permanecem ativas.
+
+### Atualizar nome e e-mail
+
+```http
+PATCH /users/me
+```
+
+Requer access token. Atualização parcial: campo ausente ou `null` não é alterado.
+
+```json
+{
+  "name": "Novo Nome",
+  "email": "novo@test.com"
+}
+```
+
+| Campo | Regra |
+|---|---|
+| `name` | Opcional. 1 a 100 caracteres (espaços nas pontas são removidos) |
+| `email` | Opcional. E-mail válido, 1 a 254 caracteres. É convertido para minúsculas e deve ser único |
+
+Respostas: `200` com o usuário atualizado, `400` para dados inválidos e `409` se o e-mail já pertence a outro usuário. Enviar o próprio e-mail atual é permitido.
+
+### Trocar a senha
+
+A troca de senha acontece em duas etapas e exige confirmação por código enviado ao e-mail cadastrado. Ambas as rotas exigem access token.
+
+**Etapa 1: pedir o código**
+
+```http
+POST /users/me/password/code
+```
+
+```json
+{
+  "newPassword": "novaSenha123",
+  "confirmNewPassword": "novaSenha123"
+}
+```
+
+| Campo | Regra |
+|---|---|
+| `newPassword` | Obrigatório. Mínimo de 8 caracteres e no máximo 72 **bytes** (limite do BCrypt). Deve ser diferente da senha atual |
+| `confirmNewPassword` | Obrigatório. Deve ser igual a `newPassword` |
+
+Se estiver tudo certo, a API responde `204`, gera um código de 6 dígitos e o envia por e-mail. A nova senha já fica guardada com hash BCrypt, aguardando a confirmação.
+
+**Etapa 2: confirmar o código**
+
+```http
+PATCH /users/me/password
+```
+
+```json
+{
+  "code": "123456"
+}
+```
+
+Se o código estiver correto, a senha é alterada, **todos os refresh tokens do usuário são revogados**, o cookie de refresh é limpo e a API responde `204`. Depois disso, é necessário fazer login novamente. O access token atual continua válido até expirar.
+
+Regras do código:
+
+| Regra | Valor |
+|---|---|
+| Validade | 10 minutos |
+| Tentativas erradas | No máximo 5; depois disso o pedido é descartado e é preciso pedir outro código |
+| Reenvio | Um novo código só pode ser pedido após 60 segundos (senão `429`) |
+| Novo pedido | Substitui o código anterior |
+| Armazenamento | O código e a nova senha ficam com hash; nada é guardado em texto puro |
+
+Erros: `400` (campos inválidos, senhas diferentes, nova senha igual à atual, código inválido ou expirado), `429` (reenvio antes de 60 s) e `503` (falha no envio do e-mail; nada fica pendente).
 
 ### Respostas de erro
 
-Todos os erros seguem o mesmo formato (`StandardError`):
+Os erros seguem o formato `StandardError`:
 
 ```json
 {
@@ -446,99 +523,96 @@ Todos os erros seguem o mesmo formato (`StandardError`):
 
 | Situação | Status | Campo `error` |
 |---|---|---|
-| E-mail mal formatado ou campos vazios/inválidos (login ou cadastro) | 400 | `Validation error` |
-| E-mail já cadastrado (`POST /auth/register` ou `PATCH /users/me`) | 409 | `Conflict` |
+| Campos vazios ou inválidos | 400 | `Validation error` |
+| E-mail já cadastrado (`/auth/register` ou `PATCH /users/me`) | 409 | `Conflict` |
 | E-mail ou senha incorretos | 401 | `Authentication error` |
 | Rota privada sem token | 401 | `Unauthorized` |
 | Token malformado ou com assinatura inválida | 401 | `Invalid token` |
 | Token expirado | 401 | `Token expired` |
 | Autenticado, mas sem a role exigida | 403 | `Forbidden` |
 | Código de troca de senha inválido, expirado ou com tentativas esgotadas | 400 | - |
+| Nova senha igual à atual | 400 | - |
 | Novo código pedido antes de 60 segundos | 429 | - |
 | Falha ao enviar o e-mail (SMTP indisponível ou mal configurado) | 503 | - |
 
-> Os erros 400 (código inválido), 429 e 503 da troca de senha são lançados com `@ResponseStatus`/`ResponseStatusException`. Se o `GlobalExceptionHandler` não tratar essas exceções, a resposta sai no formato padrão do Spring em vez do `StandardError`.
+Nas respostas 401 por falta ou invalidez do token, a API também envia o header `WWW-Authenticate: Bearer`.
 
-> **Postman:** no `POST /auth/login` e no `POST /auth/register`, deixe a aba **Authorization** em **No Auth**. Um `Authorization: Bearer` herdado da collection (principalmente com token vencido) faz o Spring Security rejeitar a requisição com 401 antes de chegar ao endpoint, mesmo sendo rotas públicas.
+> **Postman:** nos endpoints públicos (`/auth/login` e `/auth/register`), deixe a aba **Authorization** em **No Auth**. Um `Authorization: Bearer` herdado da collection (principalmente com token vencido) faz o Spring Security rejeitar a requisição com 401 antes de chegar ao endpoint.
 
-## 12. Perfil e troca de senha
+## Segurança e autenticação
 
-Todas as rotas desta seção exigem `Authorization: Bearer <accessToken>` e operam sobre o usuário dono do token (claim `uid`).
+### Access Token e Refresh Token
 
-### Atualizar nome e e-mail (`PATCH /users/me`)
+| Característica | Access Token | Refresh Token |
+|---|---|---|
+| Formato | JWT | Token opaco |
+| Assinatura | RS256 | Não possui |
+| Armazenamento | Em memória no cliente | Cookie HttpOnly |
+| Persistência no banco | Não | Hash SHA-256 |
+| Finalidade | Acessar recursos protegidos | Renovar a sessão |
+| Validade | Curta (`JWT_EXPIRATION`) | Mais longa (`JWT_REFRESH_EXPIRATION`) |
 
-Atualização parcial: campo ausente ou `null` não é alterado.
+O refresh token possui 256 bits de aleatoriedade. O banco armazena somente seu hash SHA-256, nunca o valor original.
 
-```bash
-curl -i -X PATCH http://localhost:8080/users/me \
-  -H "Authorization: Bearer <accessToken>" \
-  -H "Content-Type: application/json" \
-  -d '{"name":"Novo Nome","email":"novo@test.com"}'
+A rotação utiliza bloqueio pessimista no banco para impedir que requisições simultâneas com o mesmo token gerem sessões válidas duplicadas.
+
+Na prática, cada refresh token corresponde a uma sessão (um login em um dispositivo). Revogar o token encerra a sessão: o access token já emitido continua válido até expirar, mas não pode mais ser renovado.
+
+### Cookies
+
+O cookie `refresh_token` possui as seguintes características:
+
+| Atributo | Configuração |
+|---|---|
+| Nome | `refresh_token` |
+| HttpOnly | Sempre habilitado |
+| Path | `/auth` |
+| Max-Age | Definido por `JWT_REFRESH_EXPIRATION` |
+| Secure | Configurável por `COOKIE_SECURE` |
+| SameSite | Configurável por `COOKIE_SAME_SITE` |
+
+### CORS e proteção contra CSRF
+
+A aplicação utiliza:
+
+- `CorsConfig`: permite somente as origens configuradas.
+- `OriginCheckFilter`: valida o header `Origin` nos endpoints `/auth/refresh` e `/auth/logout`.
+- Cookie com `SameSite`: adiciona uma camada de proteção contra envio indevido de cookies.
+
+O CSRF padrão do Spring Security está desabilitado porque a API utiliza JWT stateless no header `Authorization`. Os endpoints que dependem de cookies possuem validação específica de origem.
+
+### Autorização por roles
+
+O JWT contém a claim `role`, que é convertida pelo Spring Security em uma authority com prefixo `ROLE_`.
+
+Exemplo:
+
+```java
+@PreAuthorize("hasRole('MANAGER')")
+@GetMapping("/relatorios")
+public ResponseEntity<?> relatorios() {
+    // ...
+}
 ```
 
-| Campo | Regra |
-|---|---|
-| `name` | Opcional. 1 a 100 caracteres (espaços nas pontas são removidos) |
-| `email` | Opcional. E-mail válido, 1 a 254 caracteres. É convertido para minúsculas e deve ser único |
+Um usuário autenticado sem a permissão necessária recebe `403 Forbidden`.
 
-Respostas: `200` com o usuário atualizado, `400` para dados inválidos e `409` se o e-mail já pertence a outro usuário. Enviar o próprio e-mail atual é permitido.
+## Integração com outros microsserviços
 
-### Trocar a senha (2 etapas)
+O RS256 permite que outros serviços validem os JWTs sem compartilhar a chave privada.
 
-A troca exige confirmação por código enviado ao e-mail cadastrado.
+Fluxo:
 
-**Etapa 1: pedir o código** (`POST /users/me/password/code`)
+1. O usuário realiza login no StackFlow.
+2. O Spring Boot gera o access token utilizando a chave privada.
+3. O cliente recebe o access token e o refresh token.
+4. O cliente envia o access token aos serviços protegidos.
+5. Os serviços validam a assinatura utilizando a chave pública.
+6. Quando o access token expira, o cliente solicita a renovação ao StackFlow.
 
-```bash
-curl -i -X POST http://localhost:8080/users/me/password/code \
-  -H "Authorization: Bearer <accessToken>" \
-  -H "Content-Type: application/json" \
-  -d '{"newPassword":"novaSenha123","confirmNewPassword":"novaSenha123"}'
-```
+Somente o StackFlow conhece e valida os refresh tokens.
 
-| Campo | Regra |
-|---|---|
-| `newPassword` | Obrigatório. Mínimo de 8 caracteres e no máximo 72 **bytes** (limite do BCrypt) |
-| `confirmNewPassword` | Obrigatório. Deve ser igual a `newPassword` |
-
-Se estiver tudo certo, a API responde `204`, gera um código de 6 dígitos e o envia por e-mail. A nova senha já fica guardada com hash BCrypt, aguardando a confirmação.
-
-**Etapa 2: confirmar o código** (`PATCH /users/me/password`)
-
-```bash
-curl -i -X PATCH http://localhost:8080/users/me/password \
-  -H "Authorization: Bearer <accessToken>" \
-  -H "Content-Type: application/json" \
-  -d '{"code":"123456"}'
-```
-
-Se o código estiver correto, a senha é alterada, **todos os refresh tokens são revogados**, o cookie de refresh é limpo e a API responde `204`.
-
-Regras do código:
-
-| Regra | Valor |
-|---|---|
-| Validade | 10 minutos |
-| Tentativas erradas | No máximo 5; depois disso o pedido é descartado e é preciso pedir outro código |
-| Reenvio | Um novo código só pode ser pedido após 60 segundos (senão `429`) |
-| Novo pedido | Substitui o código anterior |
-| Armazenamento | O código e a nova senha ficam com hash; nada é guardado em texto puro |
-
-Erros: `400` (campos inválidos, senhas diferentes, código inválido/expirado), `429` (reenvio antes de 60 s) e `503` (falha no envio do e-mail; nada fica pendente).
-
-## 13. Integração com outros microsserviços
-
-A autenticação utiliza o algoritmo RS256, permitindo que outros serviços validem os tokens emitidos pelo Spring Boot sem compartilhar a chave privada.
-
-O fluxo de autenticação funciona da seguinte forma:
-
-1. O usuário se cadastra (`POST /auth/register`) e realiza login no Spring Boot.
-2. O Spring Boot valida as credenciais e gera o JWT utilizando `private.pem`.
-3. O token é retornado ao cliente.
-4. O cliente envia o token nas requisições aos outros microsserviços.
-5. Os serviços utilizam a chave pública para verificar a assinatura do JWT.
-
-O contrato de autenticação utiliza:
+### Claims do JWT
 
 | Claim | Descrição |
 |---|---|
@@ -546,11 +620,11 @@ O contrato de autenticação utiliza:
 | `sub` | Identificação do usuário (e-mail) |
 | `uid` | ID do usuário (UUID). Prefira esta claim para identificar o usuário, pois o e-mail pode mudar |
 | `name` | Nome do usuário |
-| `role` | Papel do usuário |
+| `role` | Perfil do usuário |
 | `iat` | Data de emissão |
 | `exp` | Data de expiração |
 
-Os serviços consumidores devem validar a assinatura, o algoritmo RS256, o emissor e a expiração do token.
+Os serviços consumidores devem validar a assinatura, o algoritmo RS256, o emissor e a expiração.
 
 ### Obtendo a chave pública
 
@@ -558,24 +632,15 @@ Os serviços consumidores devem validar a assinatura, o algoritmo RS256, o emiss
 curl http://localhost:8080/auth/public-key
 ```
 
-Resposta (`text/plain`):
-
-```text
------BEGIN PUBLIC KEY-----
-MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA...
------END PUBLIC KEY-----
-```
-
-Apenas a chave **pública** é exposta. A chave privada nunca sai da aplicação.
+O endpoint retorna a chave pública no formato PEM. A chave privada nunca é exposta.
 
 ### Exemplo de validação no Node.js
 
-```js
+```javascript
 import jwt from 'jsonwebtoken';
 
-// Busque a chave uma vez na inicialização e reaproveite
-const res = await fetch('http://localhost:8080/auth/public-key');
-const publicKey = await res.text();
+const response = await fetch('http://localhost:8080/auth/public-key');
+const publicKey = await response.text();
 
 const payload = jwt.verify(token, publicKey, {
   algorithms: ['RS256'],
@@ -584,18 +649,42 @@ const payload = jwt.verify(token, publicKey, {
 // payload.uid  -> ID do usuário (use para identificar; o e-mail pode mudar)
 // payload.sub  -> e-mail do usuário no momento do login
 // payload.role -> perfil do usuário
-// A expiração (exp) é validada automaticamente
 ```
 
-## 14. Health Check
+A biblioteca valida automaticamente a expiração (`exp`).
 
-A aplicação disponibiliza um endpoint para verificar seu estado de funcionamento:
+### Integração Node.js com a API
+
+O projeto possui um cliente HTTP em `src/test/node/auth-client.mjs`, que demonstra:
+
+- Login.
+- Armazenamento e envio manual do cookie.
+- Renovação do access token.
+- Logout.
+- Consulta do usuário autenticado.
+- Renovação automática ao receber 401 por meio de `authedFetch`.
+
+## Limpeza de refresh tokens
+
+A aplicação possui o `RefreshTokenCleanupJob`, responsável por remover refresh tokens expirados do banco.
+
+A execução padrão ocorre diariamente às 03:00.
+
+Configuração:
+
+```properties
+app.refresh-cleanup.cron=0 0 3 * * *
+```
+
+O job remove tokens expirados, mas preserva tokens revogados que ainda estão dentro da validade. Essa preservação é necessária para que a aplicação consiga identificar tentativas de reutilização de refresh tokens.
+
+## Health Check
 
 ```http
 GET /health
 ```
 
-Resposta esperada:
+Resposta:
 
 ```json
 {
@@ -603,30 +692,25 @@ Resposta esperada:
 }
 ```
 
-## 15. Estrutura da segurança
+## Estrutura da segurança
 
 | Classe | Responsabilidade |
 |---|---|
-| `SecurityConfig` | Rotas públicas/privadas, modo stateless, validação do JWT, conversão da claim `role` em `ROLE_*` e `PasswordEncoder` (BCrypt) |
-| `JwtConfig` | Carrega as chaves RSA e cria o `JwtEncoder` e o `JwtDecoder` |
-| `JwtService` | Gera o token assinado com as claims do usuário |
-| `RefreshTokenService` | Cria, rotaciona e revoga refresh tokens (com hash SHA-256, lock pessimista e detecção de reuso) |
-| `RefreshCookieFactory` | Monta e limpa o cookie do refresh token |
-| `AuthService` | Cadastra usuários (hash BCrypt da senha e checagem de e-mail duplicado), autentica as credenciais e emite o token |
-| `SecurityExceptionDelegate` | Repassa os erros 401/403 dos filtros do Spring Security para o `GlobalExceptionHandler` |
-| `GlobalExceptionHandler` | Padroniza todas as respostas de erro no formato `StandardError` |
-| `AuthResource` | Endpoints `POST /auth/register`, `POST /auth/login` e `GET /auth/me` |
-| `PublicKeyResource` | Endpoint `GET /auth/public-key` |
-
-### Cadastro de usuários
-
-| Classe | Responsabilidade |
-|---|---|
-| `UserRequest` | DTO de entrada do cadastro, com as validações dos campos (Bean Validation) |
-| `UserResponse` | DTO de saída do cadastro, sem a senha |
-| `EmailAlreadyExistsException` | Lançada quando o e-mail já está cadastrado (resulta em 409) |
-
-O fluxo do `POST /auth/register` é: o `@Valid` valida o `UserRequest` (falha → 400), o `AuthService` verifica se o e-mail já existe (existe → `EmailAlreadyExistsException`), gera o hash BCrypt da senha, salva o `UserEntity` e devolve um `UserResponse`.
+| `SecurityConfig` | Configura autenticação, autorização e segurança HTTP |
+| `CorsConfig` | Configura as origens permitidas |
+| `OriginCheckFilter` | Valida a origem das requisições com cookies |
+| `JwtConfig` | Carrega as chaves RSA e configura encoder/decoder |
+| `JwtService` | Gera os access tokens |
+| `AuthService` | Gerencia cadastro e autenticação |
+| `RefreshTokenService` | Cria, rotaciona e revoga refresh tokens |
+| `RefreshCookieFactory` | Configura os cookies de sessão |
+| `RefreshTokenEntity` | Representa os refresh tokens persistidos |
+| `RefreshTokenRepository` | Acesso aos refresh tokens no banco |
+| `RefreshTokenCleanupJob` | Remove refresh tokens expirados |
+| `SecurityExceptionDelegate` | Encaminha erros de segurança |
+| `GlobalExceptionHandler` | Padroniza as respostas de erro |
+| `AuthResource` | Endpoints de autenticação |
+| `PublicKeyResource` | Disponibiliza a chave pública |
 
 ### Perfil e troca de senha
 
@@ -634,64 +718,23 @@ O fluxo do `POST /auth/register` é: o `@Valid` valida o `UserRequest` (falha �
 |---|---|
 | `UserResource` | Endpoints `GET /users`, `GET /users/{id}`, `PATCH /users/me`, `POST /users/me/password/code` e `PATCH /users/me/password` |
 | `UserService` | Consulta usuários e atualiza nome/e-mail, validando duplicidade (inclusive em concorrência, via constraint única) |
-| `PasswordChangeService` | Gera o código, guarda o pedido pendente, valida o código (validade, tentativas e reenvio) e aplica a nova senha |
+| `PasswordChangeService` | Gera o código, guarda o pedido pendente, valida o código (validade, tentativas e reenvio), rejeita senha igual à atual e aplica a nova senha |
 | `PasswordChangeCodeEntity` / `PasswordChangeCodeRepository` | Pedido pendente de troca de senha, um por usuário, com hash do código e da nova senha |
 | `MailService` | Envia o e-mail com o código via `JavaMailSender` |
 | `RefreshTokenRevoker` | Interface usada pelo `PasswordChangeService` para revogar os refresh tokens, implementada pelo `RefreshTokenService` |
 | `UpdateProfileRequest` | DTO do `PATCH /users/me` |
 | `RequestPasswordChangeRequest` / `ConfirmPasswordChangeRequest` | DTOs das etapas 1 e 2 da troca de senha |
-| `InvalidVerificationCodeException` | Código inválido, expirado ou com tentativas esgotadas (400) |
+| `InvalidVerificationCodeException` / `SamePasswordException` | Código inválido ou expirado; nova senha igual à atual (ambos 400) |
 
-A validação do token em cada requisição é feita pelo `BearerTokenAuthenticationFilter` do Spring Security (habilitado pelo `oauth2ResourceServer`), que lê o header `Authorization`, verifica a assinatura e a expiração com o `JwtDecoder` e popula o `SecurityContext`. Não há filtro customizado.
+A validação do access token em cada requisição é feita pelo `BearerTokenAuthenticationFilter` do Spring Security (habilitado pelo `oauth2ResourceServer`), que lê o header `Authorization`, verifica a assinatura e a expiração com o `JwtDecoder` e popula o `SecurityContext`.
 
-## 16. Executar os testes
+## Testes automatizados
 
-### Configurar o perfil de teste
+O projeto possui testes Java e testes de integração em Node.js.
 
-O perfil de teste deve utilizar o banco separado `lab09_test` e as mesmas chaves RSA configuradas para a aplicação.
+### Testes Java
 
-Configuração atual em `application-test.properties`:
-
-```properties
-spring.config.import=optional:file:.env[.properties]
-
-# Banco de teste
-spring.datasource.url=jdbc:postgresql://localhost:5432/lab09_test
-spring.datasource.username=${DB_USERNAME}
-spring.datasource.password=${DB_PASSWORD}
-spring.datasource.driver-class-name=org.postgresql.Driver
-
-spring.jpa.hibernate.ddl-auto=create-drop
-spring.flyway.enabled=false
-
-# JWT - RS256
-security.jwt.private-key=file:${JWT_PRIVATE_KEY_PATH}
-security.jwt.public-key=file:${JWT_PUBLIC_KEY_PATH}
-security.jwt.expiration=3600
-security.jwt.refresh-expiration=604800
-
-# Cookies
-app.cookie.secure=false
-
-# Mail - ambiente de teste
-spring.mail.host=localhost
-spring.mail.port=1025
-spring.mail.properties.mail.smtp.auth=false
-spring.mail.properties.mail.smtp.starttls.enable=false
-
-app.mail.from=no-reply@stackflow.test
-```
-
-O perfil de teste utiliza:
-
-- Banco separado: `lab09_test`.
-- Hibernate `create-drop`, que cria as tabelas ao iniciar o contexto e as remove ao encerrá-lo.
-- Flyway desabilitado.
-- Chaves RSA configuradas pelas variáveis de ambiente.
-- Cookie sem `Secure`, para funcionar em HTTP.
-- SMTP apontando para `localhost:1025`, **sem usar o Gmail**. Testes que disparam e-mail (como o pedido de código de troca de senha) devem mockar o `JavaMailSender` (`@MockitoBean`) ou ter um servidor SMTP de teste, como o MailHog, rodando nessa porta. Caso contrário, o envio falha com 503.
-
-### Executar os testes
+Execute:
 
 ```bash
 ./mvnw test
@@ -703,58 +746,95 @@ No Windows PowerShell:
 .\mvnw.cmd test
 ```
 
-Ou, no IntelliJ, execute as classes de teste do projeto.
+O perfil de teste utiliza:
 
-### O que os testes cobrem
+- Banco separado: `lab09_test`.
+- Hibernate `create-drop`.
+- Flyway desabilitado.
+- Chaves RSA configuradas por variáveis de ambiente.
+- Configurações específicas de CORS e cookies.
+- SMTP apontando para `localhost:1025`, **sem usar o Gmail**. Testes que disparam e-mail devem mockar o `JavaMailSender` (`@MockitoBean`) ou ter um servidor SMTP de teste, como o MailHog, nessa porta. Caso contrário, o envio falha com 503.
 
-**Autenticação (`AuthResourceTest`):**
+Principais cenários cobertos:
 
-- Login válido e validação das claims do JWT.
-- E-mail com letras maiúsculas.
-- Senha incorreta.
-- E-mail inexistente.
-- E-mail inválido.
-- Corpo da requisição vazio.
-- Geração e validação de tokens com RS256.
+- Login e validação das claims do JWT.
+- Cadastro e validação dos usuários.
+- Rotas públicas e privadas.
+- Tokens inválidos, expirados ou assinados com outra chave.
+- Rotação e reutilização de refresh tokens.
+- Logout e revogação de sessões.
+- CORS, cookies e proteção contra CSRF.
+- Limpeza agendada de refresh tokens.
+- Atualização de perfil e validação de e-mail duplicado.
+- Troca de senha: envio do código por e-mail, senha igual à atual, expiração, limite de tentativas, reenvio e revogação dos refresh tokens.
+- Validação dos DTOs (confirmação de senha, limite de 72 bytes, código com 6 dígitos, normalização do e-mail).
 
-**Rotas protegidas (`ProtectedRoutesTest`):**
+### Testes de integração Node.js
 
-- `GET /auth/me` sem token retorna 401 (`Unauthorized`).
-- `GET /auth/me` com token malformado retorna 401 (`Invalid token`).
-- `GET /auth/me` com token assinado por outra chave retorna 401 (`Invalid token`).
-- `GET /auth/me` com token expirado retorna 401 (`Token expired`).
-- `GET /auth/me` com token válido retorna 200 com e-mail, nome e role.
-- Rota inexistente sem token retorna 401 (a API é privada por padrão).
-- `POST /auth/login` é público (corpo inválido retorna 400, e não 401).
-- `GET /auth/public-key` é público e não expõe a chave privada.
+Os testes ficam em:
+
+```text
+src/test/node/
+├── auth-client.mjs
+└── auth-flow.test.mjs
+```
+
+São executados com o runner nativo do Node.js e não fazem parte da execução do Maven.
+
+**Pré-requisitos:**
+
+- Node.js 20 ou superior.
+- API em execução.
+- Origem utilizada nos testes configurada em `CORS_ALLOWED_ORIGINS`.
+
+Linux, macOS ou Git Bash:
+
+```bash
+cd src/test/node
+
+BASE_URL=http://localhost:8080 \
+ORIGIN=http://localhost:5173 \
+node --test auth-flow.test.mjs
+```
+
+Windows PowerShell:
+
+```powershell
+cd src\test\node
+
+$env:BASE_URL = "http://localhost:8080"
+$env:ORIGIN = "http://localhost:5173"
+
+node --test auth-flow.test.mjs
+```
+
+Os testes verificam login, refresh, logout, cookies, CORS, reuso de tokens e renovação automática de access token.
 
 ## Problemas comuns
 
-| Sintoma | Causa provável |
+| Problema | Possível solução |
 |---|---|
-| `relation "users" does not exist` | Tabela não criada ou banco incorreto |
-| Erro de autenticação do PostgreSQL | Usuário ou senha incorretos |
-| Erro ao carregar as chaves RSA | Caminho incorreto ou arquivos inexistentes |
-| Erro ao gerar o JWT | Chave privada inválida ou incompatível |
+| `relation "users" does not exist` | Verifique o banco conectado e a criação das tabelas |
+| Erro de conexão com PostgreSQL | Verifique se o serviço está ativo e confira as variáveis do banco |
+| Erro ao carregar chaves RSA | Confira os caminhos e os arquivos em `keys/` |
 | `Could not resolve placeholder 'MAIL_USERNAME'` | Variáveis de e-mail ausentes no `.env` |
-| Login retorna 401 com dados corretos | Senha não está em hash BCrypt, e-mail cadastrado com maiúsculas ou header `Authorization` indevido |
-| `POST /auth/register` retorna 400 | Algum campo fora das regras: CPF com pontuação, telefone sem DDD, senha com menos de 8 caracteres, etc. Veja a lista de erros na resposta |
-| `POST /auth/register` retorna 409 | O e-mail já está cadastrado |
-| `POST /auth/register` retorna 401 | Header `Authorization` indevido na requisição (comum no Postman); use **No Auth** |
-| `GET /auth/me` retorna 401 `Unauthorized` | Header `Authorization` ausente ou fora do formato `Bearer <token>` |
-| `GET /auth/me` retorna 401 `Token expired` | Token passou do tempo definido em `JWT_EXPIRATION`; faça login novamente |
-| `GET /auth/me` retorna 401 `Invalid token` | Token adulterado, malformado ou assinado com outra chave; confira se as chaves em `keys/` são as mesmas usadas para gerar o token |
-| 403 em rota com `@PreAuthorize` | O usuário está autenticado, mas a role dele não é a exigida |
-| `GET /auth/public-key` retorna 404 | `PublicKeyResource` ausente ou fora do pacote da aplicação (component scan) |
-| Cookie do refresh token não é enviado pelo navegador | `COOKIE_SECURE=true` em ambiente HTTP; use `false` em desenvolvimento local |
-| `POST /users/me/password/code` retorna 503 | Falha no envio do e-mail. Veja o log da aplicação para a causa e a [seção 5](#5-configurar-o-envio-de-e-mail) |
+| Login retorna 401 | Confira e-mail (cadastrado em minúsculas), senha e header `Authorization` |
+| Cadastro retorna 400 | Verifique os campos e suas validações |
+| Cadastro retorna 409 | O e-mail já está cadastrado |
+| `/auth/me` retorna 401 | Verifique o access token (ausente, expirado, malformado ou de outra chave) |
+| `/auth/refresh` retorna 401 | O cookie pode estar ausente, expirado, revogado ou reutilizado |
+| Cookie não é enviado pelo navegador | Verifique `credentials: 'include'`, CORS, Secure e SameSite. Com `COOKIE_SECURE=true` em HTTP, o navegador descarta o cookie |
+| Erro 403 de CORS | Confira `CORS_ALLOWED_ORIGINS` e reinicie a aplicação |
+| Aplicação não inicia com `SameSite=None` | Configure `COOKIE_SECURE=true` |
+| `POST /users/me/password/code` retorna 503 | Falha no envio do e-mail. Veja o log da aplicação e a [seção 5](#5-configurar-o-envio-de-e-mail) |
 | Log com `AuthenticationFailedException` / `535` | `MAIL_USERNAME` ou `MAIL_PASSWORD` incorretos; no Gmail, use uma senha de app sem espaços |
-| Log com `PKIX path building failed` | Antivírus ou proxy interceptando o TLS do SMTP. Veja a [seção 5](#erro-pkix-path-building-failed) |
+| Log com `PKIX path building failed` | Antivírus ou proxy interceptando o TLS do SMTP. Veja [Erro PKIX](#erro-pkix-path-building-failed) |
 | `POST /users/me/password/code` retorna 429 | Novo código pedido antes de 60 segundos |
+| `POST /users/me/password/code` retorna 400 | Senhas diferentes, fora das regras ou igual à senha atual |
 | `PATCH /users/me/password` retorna 400 | Código errado, expirado ou com mais de 5 tentativas; peça um novo código |
-| Erro de conexão com o banco | PostgreSQL desligado ou `DB_URL` incorreta |
-| `Could not find a valid Docker environment` | Algum teste exige Docker/Testcontainers e o Docker não está disponível |
+| Testes Node retornam `ECONNREFUSED` | Inicie a API e confira `BASE_URL` |
+| Testes falham por falta do Docker | Inicie o Docker quando algum teste depender de Testcontainers |
 
 ---
 
-Desenvolvido como projeto de estudo de desenvolvimento Back-End com Java e Spring Boot.
+**StackFlow** — Projeto de desenvolvimento Back-End com Java e Spring Boot, criado para aplicar e aprofundar conhecimentos em APIs REST, autenticação, autorização e práticas de segurança.

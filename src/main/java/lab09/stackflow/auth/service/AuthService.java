@@ -61,6 +61,19 @@ public class AuthService {
         return new AuthResult(body, rotated.rawToken());
     }
 
+    /**
+     * Encerra a sessão: revoga o refresh token recebido no cookie.
+     * Idempotente: sem cookie, token desconhecido ou já revogado não geram erro,
+     * para o controller sempre conseguir limpar o cookie do navegador.
+     */
+    @Transactional
+    public void logout(String rawRefreshToken) {
+        if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
+            return;
+        }
+        refreshTokenService.revoke(rawRefreshToken);
+    }
+
     public UserResponse register(UserRequest userRequest) {
         String email = userRequest.email().trim().toLowerCase();
         if (userRepository.existsByEmail(email)) {
