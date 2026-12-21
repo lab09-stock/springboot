@@ -3,7 +3,6 @@ package lab09.stackflow.user.services;
 import lab09.stackflow.exceptions.custom.EmailAlreadyExistsException;
 import lab09.stackflow.exceptions.custom.InvalidCurrentPasswordException;
 import lab09.stackflow.exceptions.custom.UserNotFoundException;
-import lab09.stackflow.user.dto.ChangePasswordRequest;
 import lab09.stackflow.user.dto.UpdateProfileRequest;
 import lab09.stackflow.user.entities.UserEntity;
 import lab09.stackflow.user.repositories.UserRepository;

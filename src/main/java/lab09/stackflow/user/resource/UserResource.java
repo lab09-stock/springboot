@@ -2,9 +2,11 @@ package lab09.stackflow.user.resource;
 
 import jakarta.validation.Valid;
 import lab09.stackflow.auth.service.RefreshCookieFactory;
-import lab09.stackflow.user.dto.ChangePasswordRequest;
+import lab09.stackflow.user.dto.ConfirmPasswordChangeRequest;
+import lab09.stackflow.user.dto.RequestPasswordChangeRequest;
 import lab09.stackflow.user.dto.UpdateProfileRequest;
 import lab09.stackflow.user.dto.UserResponse;
+import lab09.stackflow.user.services.PasswordChangeService;
 import lab09.stackflow.user.services.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
@@ -26,6 +28,7 @@ import java.util.UUID;
 public class UserResource {
 
     private final UserService userService;
+    private final PasswordChangeService passwordChangeService;
     private final RefreshCookieFactory refreshCookieFactory;
 
     @GetMapping("/{id}")
@@ -55,11 +58,21 @@ public class UserResource {
         return ResponseEntity.ok(userService.updateProfile(currentUserId(jwt), request));
     }
 
-    @PatchMapping("/me/password")
-    public ResponseEntity<Void> changePassword(
+    /** Passo 1: envia nova senha + confirmação; o backend manda o código por e-mail. */
+    @PostMapping("/me/password/code")
+    public ResponseEntity<Void> requestPasswordChangeCode(
             @AuthenticationPrincipal Jwt jwt,
-            @Valid @RequestBody ChangePasswordRequest request) {
-        userService.changePassword(currentUserId(jwt), request);
+            @Valid @RequestBody RequestPasswordChangeRequest request) {
+        passwordChangeService.requestCode(currentUserId(jwt), request);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Passo 2: envia o código; se bater, a senha é trocada e as sessões são encerradas. */
+    @PatchMapping("/me/password")
+    public ResponseEntity<Void> confirmPasswordChange(
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody ConfirmPasswordChangeRequest request) {
+        passwordChangeService.confirm(currentUserId(jwt), request);
         return ResponseEntity.noContent()
                 .header(HttpHeaders.SET_COOKIE, refreshCookieFactory.clear().toString())
                 .build();
@@ -70,6 +83,10 @@ public class UserResource {
         if (uid == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         }
-        return UUID.fromString(uid);
+        try {
+            return UUID.fromString(uid);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
     }
 }
