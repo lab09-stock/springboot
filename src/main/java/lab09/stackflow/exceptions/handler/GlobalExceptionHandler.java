@@ -1,12 +1,13 @@
+
 package lab09.stackflow.exceptions.handler;
 
 import jakarta.servlet.http.HttpServletRequest;
 import lab09.stackflow.exceptions.custom.EmailAlreadyExistsException;
 import lab09.stackflow.exceptions.custom.InvalidCurrentPasswordException;
+import lab09.stackflow.exceptions.custom.SamePasswordException;
 import lab09.stackflow.exceptions.custom.UserNotFoundException;
 import lab09.stackflow.exceptions.dto.StandardError;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -20,43 +21,84 @@ import java.util.stream.Collectors;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
     // Erro de validação dos campos da requisição
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<StandardError> validation(MethodArgumentNotValidException e, HttpServletRequest request) {
+    public ResponseEntity<StandardError> validation(
+            MethodArgumentNotValidException e,
+            HttpServletRequest request) {
+
         String message = e.getBindingResult().getFieldErrors().stream()
                 .map(f -> f.getField() + ": " + f.getDefaultMessage())
                 .collect(Collectors.joining("; "));
 
-        return build(HttpStatus.BAD_REQUEST, "Validation error", message, request);
+        return build(
+                HttpStatus.BAD_REQUEST,
+                "Validation error",
+                message,
+                request
+        );
     }
 
-    // Falha na autenticação da requisição
+    // Falha na autenticação
     @ExceptionHandler(AuthenticationException.class)
-    public ResponseEntity<StandardError> authentication(AuthenticationException e, HttpServletRequest request) {
-        return build(HttpStatus.UNAUTHORIZED, "Authentication error", "Authentication failed.", request);
+    public ResponseEntity<StandardError> authentication(
+            AuthenticationException e,
+            HttpServletRequest request) {
+
+        return build(
+                HttpStatus.UNAUTHORIZED,
+                "Authentication error",
+                "Authentication failed.",
+                request
+        );
     }
 
-    // Token malformado, assinatura inválida ou expirado
+    // Token inválido ou expirado
     @ExceptionHandler(OAuth2AuthenticationException.class)
-    public ResponseEntity<StandardError> invalidToken(OAuth2AuthenticationException e, HttpServletRequest request) {
+    public ResponseEntity<StandardError> invalidToken(
+            OAuth2AuthenticationException e,
+            HttpServletRequest request) {
+
         String description = e.getError().getDescription();
-        boolean expired = description != null && description.toLowerCase().contains("expired");
+
+        boolean expired = description != null
+                && description.toLowerCase().contains("expired");
 
         return expired
-                ? build(HttpStatus.UNAUTHORIZED, "Token expired", "Token expired. Please log in again.", request)
-                : build(HttpStatus.UNAUTHORIZED, "Invalid token", "Invalid token", request);
+                ? build(
+                HttpStatus.UNAUTHORIZED,
+                "Token expired",
+                "Token expired. Please log in again.",
+                request
+        )
+                : build(
+                HttpStatus.UNAUTHORIZED,
+                "Invalid token",
+                "Invalid token.",
+                request
+        );
     }
 
-    // Autenticado, mas sem permissão (rota por role ou @PreAuthorize)
+    // Usuário autenticado, mas sem permissão
     @ExceptionHandler(AccessDeniedException.class)
-    public ResponseEntity<StandardError> forbidden(AccessDeniedException e, HttpServletRequest request) {
-        return build(HttpStatus.FORBIDDEN, "Forbidden", "You do not have permission to access this resource.", request);
+    public ResponseEntity<StandardError> forbidden(
+            AccessDeniedException e,
+            HttpServletRequest request) {
+
+        return build(
+                HttpStatus.FORBIDDEN,
+                "Forbidden",
+                "You do not have permission to access this resource.",
+                request
+        );
     }
 
-    // Credenciais inválidas (e-mail ou senha incorretos) - HTTP 401
+    // E-mail ou senha incorretos
     @ExceptionHandler(BadCredentialsException.class)
     public ResponseEntity<StandardError> badCredentials(
-            BadCredentialsException e, HttpServletRequest request) {
+            BadCredentialsException e,
+            HttpServletRequest request) {
 
         return build(
                 HttpStatus.UNAUTHORIZED,
@@ -66,32 +108,77 @@ public class GlobalExceptionHandler {
         );
     }
 
+    // Usuário não encontrado
     @ExceptionHandler(UserNotFoundException.class)
-    public ResponseEntity<StandardError> UserNotFound(UserNotFoundException e, HttpServletRequest request){
+    public ResponseEntity<StandardError> userNotFound(
+            UserNotFoundException e,
+            HttpServletRequest request) {
+
         return build(
                 HttpStatus.NOT_FOUND,
-                "Not Found",
-        "User not find by ID",
-                request);
+                "User not found",
+                e.getMessage(),
+                request
+        );
     }
 
+    // E-mail já cadastrado
     @ExceptionHandler(EmailAlreadyExistsException.class)
-    public ResponseEntity<StandardError> EmailAlreadyExists(EmailAlreadyExistsException e , HttpServletRequest request){
+    public ResponseEntity<StandardError> emailAlreadyExists(
+            EmailAlreadyExistsException e,
+            HttpServletRequest request) {
+
         return build(
                 HttpStatus.CONFLICT,
+                "Email already exists",
                 e.getMessage(),
-                "Email already registered",
-                request);
+                request
+        );
     }
 
+    // Senha atual incorreta
     @ExceptionHandler(InvalidCurrentPasswordException.class)
-    public ProblemDetail handle(InvalidCurrentPasswordException ex) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+    public ResponseEntity<StandardError> invalidCurrentPassword(
+            InvalidCurrentPasswordException e,
+            HttpServletRequest request) {
+
+        return build(
+                HttpStatus.BAD_REQUEST,
+                "Invalid current password",
+                e.getMessage(),
+                request
+        );
     }
 
-    private ResponseEntity<StandardError> build(HttpStatus status, String error, String message, HttpServletRequest request) {
-        StandardError err = new StandardError(System.currentTimeMillis(), status.value(), error, message, request.getRequestURI());
+    // Nova senha igual à senha atual
+    @ExceptionHandler(SamePasswordException.class)
+    public ResponseEntity<StandardError> samePassword(
+            SamePasswordException e,
+            HttpServletRequest request) {
+
+        return build(
+                HttpStatus.BAD_REQUEST,
+                "Same password",
+                e.getMessage(),
+                request
+        );
+    }
+
+    // Construtor padronizado de respostas de erro
+    private ResponseEntity<StandardError> build(
+            HttpStatus status,
+            String error,
+            String message,
+            HttpServletRequest request) {
+
+        StandardError err = new StandardError(
+                System.currentTimeMillis(),
+                status.value(),
+                error,
+                message,
+                request.getRequestURI()
+        );
+
         return ResponseEntity.status(status).body(err);
     }
 }
-
