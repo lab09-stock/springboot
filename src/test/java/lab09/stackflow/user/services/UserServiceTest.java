@@ -1,7 +1,6 @@
 package lab09.stackflow.user.services;
 
 import lab09.stackflow.exceptions.custom.EmailAlreadyExistsException;
-import lab09.stackflow.exceptions.custom.InvalidCurrentPasswordException;
 import lab09.stackflow.exceptions.custom.UserNotFoundException;
 import lab09.stackflow.user.dto.UpdateProfileRequest;
 import lab09.stackflow.user.entities.UserEntity;
@@ -9,13 +8,15 @@ import lab09.stackflow.user.repositories.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -27,8 +28,6 @@ import static org.mockito.Mockito.*;
 class UserServiceTest {
 
     @Mock UserRepository userRepository;
-    @Mock PasswordEncoder passwordEncoder;
-    @Mock RefreshTokenRevoker refreshTokenRevoker;
     @InjectMocks UserService service;
 
     final UUID id = UUID.randomUUID();
@@ -43,6 +42,8 @@ class UserServiceTest {
     private void userExists() {
         when(userRepository.findById(id)).thenReturn(Optional.of(user));
     }
+
+    // ---------- updateProfile ----------
 
     @Test
     void atualizaNomeEEmail() {
@@ -64,6 +65,28 @@ class UserServiceTest {
 
         assertEquals("ana@x.com", user.getEmail());
         verify(userRepository, never()).existsByEmailIgnoreCaseAndIdNot(any(), any());
+    }
+
+    @Test
+    void atualizaSoOEmailSemMexerNoNome() {
+        userExists();
+        when(userRepository.existsByEmailIgnoreCaseAndIdNot("ana@y.com", id)).thenReturn(false);
+        when(userRepository.saveAndFlush(user)).thenReturn(user);
+
+        service.updateProfile(id, new UpdateProfileRequest(null, "ana@y.com"));
+
+        assertEquals("Ana", user.getName());
+        assertEquals("ana@y.com", user.getEmail());
+    }
+
+    @Test
+    void permiteManterOProprioEmail() {
+        userExists();
+        // a checagem exclui o próprio usuário (IdNot), então o próprio e-mail não conta como duplicado
+        when(userRepository.existsByEmailIgnoreCaseAndIdNot("ana@x.com", id)).thenReturn(false);
+        when(userRepository.saveAndFlush(user)).thenReturn(user);
+
+        assertDoesNotThrow(() -> service.updateProfile(id, new UpdateProfileRequest(null, "ana@x.com")));
     }
 
     @Test
@@ -93,30 +116,34 @@ class UserServiceTest {
                 () -> service.updateProfile(id, new UpdateProfileRequest("Ana", null)));
     }
 
+    // ---------- consultas ----------
+
     @Test
-    void trocaSenhaComHashERevogaTokens() {
+    void findByIdRetornaOUsuario() {
         userExists();
-        when(passwordEncoder.matches("atual123", "hash-antigo")).thenReturn(true);
-        when(passwordEncoder.encode("nova12345")).thenReturn("hash-novo");
 
-        service.changePassword(id, new ChangePasswordRequest("atual123", "nova12345"));
-
-        assertEquals("hash-novo", user.getPassword());
-        InOrder order = inOrder(userRepository, refreshTokenRevoker);
-        order.verify(userRepository).saveAndFlush(user);
-        order.verify(refreshTokenRevoker).revokeAllByUserId(id);
+        assertNotNull(service.findById(id));
     }
 
     @Test
-    void senhaAtualErradaNaoAlteraNada() {
-        userExists();
-        when(passwordEncoder.matches("errada", "hash-antigo")).thenReturn(false);
+    void findByIdInexistente() {
+        when(userRepository.findById(id)).thenReturn(Optional.empty());
 
-        assertThrows(InvalidCurrentPasswordException.class,
-                () -> service.changePassword(id, new ChangePasswordRequest("errada", "nova12345")));
+        assertThrows(UserNotFoundException.class, () -> service.findById(id));
+    }
 
-        assertEquals("hash-antigo", user.getPassword());
-        verify(userRepository, never()).saveAndFlush(any());
-        verifyNoInteractions(refreshTokenRevoker);
+    @Test
+    void findAllListaTodos() {
+        when(userRepository.findAll()).thenReturn(List.of(user));
+
+        assertEquals(1, service.findAll().size());
+    }
+
+    @Test
+    void findAllPaginado() {
+        Pageable pageable = PageRequest.of(0, 10);
+        when(userRepository.findAll(pageable)).thenReturn(new PageImpl<>(List.of(user), pageable, 1));
+
+        assertEquals(1, service.findAll(pageable).getTotalElements());
     }
 }
