@@ -32,6 +32,7 @@ public class JwtService {
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer("StackFlow")
                 .subject(user.getEmail())
+                .claim("uid", user.getId().toString())
                 .issuedAt(now)
                 .expiresAt(now.plusSeconds(getExpirationSeconds()))
                 .claim("name", user.getName())

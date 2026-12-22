@@ -5,6 +5,7 @@ import lab09.stackflow.auth.entities.RefreshTokenEntity;
 import lab09.stackflow.auth.repositories.RefreshTokenRepository;
 import lab09.stackflow.exceptions.custom.InvalidRefreshTokenException;
 import lab09.stackflow.user.entities.UserEntity;
+import lab09.stackflow.user.services.RefreshTokenRevoker;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -17,10 +18,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
-public class RefreshTokenService {
+public class RefreshTokenService implements RefreshTokenRevoker {
 
     private static final SecureRandom RNG = new SecureRandom();
 
@@ -71,6 +73,12 @@ public class RefreshTokenService {
     public void revoke(String rawToken) {
         repository.findByTokenHashForUpdate(hash(rawToken))
                 .ifPresent(t -> t.setRevoked(true));
+    }
+
+    @Override
+    @Transactional
+    public void revokeAllByUserId(UUID userId) {
+        repository.revokeAllByUserId(userId, Instant.now());
     }
 
     private static String generateRaw() {
