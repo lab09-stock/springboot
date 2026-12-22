@@ -63,7 +63,7 @@ class RefreshTokenCleanupJobTest {
     }
 
     @Test
-    void apagaApenasOsExpirados_ePreservaAtivosERevogadosDentroDaValidade() {
+    void shouldDeleteOnlyExpiredTokensAndPreserveValidOnes() {
         Instant past = Instant.now().minus(1, ChronoUnit.HOURS);
         Instant future = Instant.now().plus(1, ChronoUnit.DAYS);
 
@@ -81,8 +81,28 @@ class RefreshTokenCleanupJobTest {
         assertThat(tokenRepository.count()).isEqualTo(2);
     }
 
+
     @Test
-    void semExpirados_naoApagaNadaENaoFalha() {
+    void shouldDeleteExpiredTokensOnStartup() {
+        RefreshTokenEntity expired = save(
+                Instant.now().minus(1, ChronoUnit.HOURS),
+                false
+        );
+
+        RefreshTokenEntity valid = save(
+                Instant.now().plus(1, ChronoUnit.DAYS),
+                false
+        );
+
+        job.cleanupOnStartup();
+
+        assertThat(tokenRepository.findById(expired.getId())).isEmpty();
+        assertThat(tokenRepository.findById(valid.getId())).isPresent();
+    }
+
+
+    @Test
+    void shouldNotDeleteAnythingWhenNoTokensAreExpired() {
         save(Instant.now().plus(1, ChronoUnit.DAYS), false);
         save(Instant.now().plus(1, ChronoUnit.DAYS), true);
 
@@ -92,7 +112,7 @@ class RefreshTokenCleanupJobTest {
     }
 
     @Test
-    void rodarDuasVezes_eIdempotente() {
+    void shouldBeIdempotentWhenExecutedTwice() {
         save(Instant.now().minus(1, ChronoUnit.HOURS), false);
         save(Instant.now().plus(1, ChronoUnit.DAYS), false);
 
@@ -103,7 +123,7 @@ class RefreshTokenCleanupJobTest {
     }
 
     @Test
-    void revogadoDentroDaValidade_continuaDetectandoReuso_apoisALimpeza() {
+    void shouldDetectTokenReuseAfterCleanup() {
         String raw = refreshTokenService.create(user);
         refreshTokenService.rotate(raw);          // revoga o token e emite outro
 
@@ -118,7 +138,7 @@ class RefreshTokenCleanupJobTest {
     }
 
     @Test
-    void tokenExpirado_eRejeitadoComoExpirado_edepoisDaLimpezaComoInvalido() {
+    void shouldRejectExpiredTokenBeforeAndAfterCleanup() {
         String raw = "token-expirado-" + UUID.randomUUID();
         tokenRepository.save(RefreshTokenEntity.builder()
                 .tokenHash(sha256(raw))
@@ -139,7 +159,7 @@ class RefreshTokenCleanupJobTest {
     }
 
     @Test
-    void jobEstaRegistradoNoAgendador_comCronPadrao() {
+    void shouldRegisterScheduledJobWithDefaultCron() {
         // Falha se faltar @EnableScheduling ou a anotação @Scheduled
         assertThat(scheduler.getScheduledTasks())
                 .map(t -> t.getTask())
