@@ -36,7 +36,7 @@ public class UserResource {
     public ResponseEntity<UserResponse> findById(@PathVariable UUID id){
         return ResponseEntity.ok(userService.findById(id));
     }
-
+    @PreAuthorize("hasRole('MANAGER')")
     @GetMapping
     public ResponseEntity<?> findAll(
             @RequestParam(required = false) Integer size,
