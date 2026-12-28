@@ -16,15 +16,11 @@
     <data>
       <!-- Todas as branches selecionadas, inclusive as que já têm PR aberto. -->
       <jenkins.branch.BranchSource>
-        <source class="org.jenkinsci.plugins.github_branch_source.GitHubSCMSource">
+        <source class="jenkins.plugins.git.GitSCMSource">
           <id>stockflow-push</id>
-          <apiUri>https://api.github.com</apiUri>
-          <repoOwner>lab09-stock</repoOwner>
-          <repository>springboot</repository>
+          <remote>https://github.com/lab09-stock/springboot.git</remote>
           <traits>
-            <org.jenkinsci.plugins.github__branch__source.BranchDiscoveryTrait>
-              <strategyId>3</strategyId>
-            </org.jenkinsci.plugins.github__branch__source.BranchDiscoveryTrait>
+            <jenkins.plugins.git.traits.BranchDiscoveryTrait/>
             <jenkins.scm.impl.trait.RegexSCMHeadFilterTrait>
               <regex>^(main|feature/.+)$</regex>
             </jenkins.scm.impl.trait.RegexSCMHeadFilterTrait>

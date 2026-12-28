@@ -854,17 +854,17 @@ A [imagem do Jenkins](ci/jenkins/Dockerfile) instala os plugins e cria o job [st
 | `stockflow-push` | `^(main\|feature/.+)$` | A revisão da branch, inclusive quando há PR aberto |
 | `stockflow-pr` | Destino `^main$` | O merge proposto pelo PR interno com a versão atual da `main` |
 
-A primeira fonte usa **Discover branches → All branches** e o filtro de nome por expressão regular. A segunda usa **Discover pull requests from origin** e o filtro de destino do [SCM Filter Branch PR](https://plugins.jenkins.io/scm-filter-branch-pr/). PRs de forks ficam fora do agente local, que tem acesso ao Docker.
+A primeira fonte usa Git diretamente para descobrir branches, sem consumir uma consulta à API do GitHub por branch. A segunda usa **GitHub → Discover pull requests from origin** e o filtro de destino do [SCM Filter Branch PR](https://plugins.jenkins.io/scm-filter-branch-pr/). PRs de forks ficam fora do agente local, que tem acesso ao Docker.
 
 Cada revisão avaliada precisa conter `Jenkinsfile` e `ci/verify.mjs`. Após integrar a configuração à `main`, atualize as branches antigas com as alterações da `main`. Para ajustar um job já existente, use **Configure** no Jenkins. Reconstruir a imagem preserva as configurações salvas no volume.
 
 #### Disparo com Jenkins local
 
-O job consulta o GitHub a cada cinco minutos. Mantenha o controlador e o agente ligados. Vários pushes entre duas consultas podem resultar em um único build da revisão mais recente. Para antecipar a consulta, use **Scan Multibranch Pipeline Now**. Acompanhe **Scan Multibranch Pipeline Log**. Se o GitHub limitar as consultas anônimas, configure uma credencial de leitura do repositório e dos PRs nas duas fontes em **Configure → Branch Sources**.
+O job consulta o repositório a cada cinco minutos. Mantenha o controlador e o agente ligados. Vários pushes entre duas consultas podem resultar em um único build da revisão mais recente. Para antecipar a consulta, use **Scan Multibranch Pipeline Now**. Acompanhe **Scan Multibranch Pipeline Log**. Para evitar pausas no monitoramento de PRs por limite de consultas anônimas, configure uma credencial de leitura do repositório e dos PRs na fonte GitHub em **Configure → Branch Sources**.
 
 #### Disparo por webhook
 
-Para receber eventos diretamente do GitHub, disponibilize o [endpoint do Jenkins](https://plugins.jenkins.io/github/) em uma URL HTTPS acessível ao GitHub. [O GitHub não aceita localhost](https://docs.github.com/en/webhooks/testing-and-troubleshooting-webhooks/troubleshooting-webhooks#url-host-localhost-is-not-supported). O painel pode continuar privado.
+Para receber eventos diretamente do GitHub, configure também a fonte de branches como **GitHub** com credencial de leitura, **Discover branches → All branches** e o mesmo filtro de nome. Mantenha a descoberta de PRs apenas na segunda fonte. Disponibilize o [endpoint do Jenkins](https://plugins.jenkins.io/github/) em uma URL HTTPS acessível ao GitHub. [O GitHub não aceita localhost](https://docs.github.com/en/webhooks/testing-and-troubleshooting-webhooks/troubleshooting-webhooks#url-host-localhost-is-not-supported). O painel pode continuar privado.
 
 Em **Settings → Webhooks → Add webhook** do repositório, use a URL do endpoint (por exemplo, `https://ci.example.com/github-webhook/`), o tipo `application/json` e os eventos **Pushes** e **Pull requests**. Configure a [validação do segredo do webhook](https://docs.github.com/en/webhooks/using-webhooks/best-practices-for-using-webhooks) no receptor e no GitHub. Confira a entrega em **Recent Deliveries**.
 
