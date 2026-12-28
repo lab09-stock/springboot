@@ -15,6 +15,7 @@ API REST com autenticação via JWT, construída com Spring Boot 4, Spring Secur
 - Maven Wrapper
 - Springdoc OpenAPI / Swagger UI
 - Node.js para testes de integração HTTP
+- [Jenkins para integração contínua](#integração-contínua-com-jenkins)
 - Flyway (previsto para gerenciamento de migrations; atualmente desabilitado)
 
 > O Flyway está desabilitado no momento. O gerenciamento do schema é feito pelo Hibernate.
@@ -809,6 +810,87 @@ node --test auth-flow.test.mjs
 ```
 
 Os testes verificam login, refresh, logout, cookies, CORS, reuso de tokens e renovação automática de access token.
+
+## Integração contínua com Jenkins
+
+O [Jenkinsfile](Jenkinsfile) executa `clean verify` com o Maven Wrapper, inicia o JAR gerado e aguarda `/health` antes de rodar os testes HTTP. O Jenkins publica os relatórios JUnit das duas etapas e arquiva o JAR se ambas passarem. A entrega termina nesse artefato, sem deploy automático.
+
+### 1. Iniciar o Jenkins local
+
+Com o Docker Desktop em execução, rode na raiz do projeto:
+
+```powershell
+docker compose -f compose.jenkins.yaml up -d --build
+docker compose -f compose.jenkins.yaml exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
+```
+
+Abra [localhost:8081](http://localhost:8081), use a senha inicial, instale os plugins sugeridos e crie o administrador. Confira se **Pipeline**, **Git** e **JUnit** estão instalados. Se o arquivo da senha ainda não existir, aguarde o Jenkins iniciar e repita o segundo comando.
+
+### 2. Conectar o agente de build
+
+O controlador fica no Docker. O agente roda no Windows ou Linux da máquina que tem acesso ao Docker local. Na conta que executará o agente, confira `git --version`, `java -version`, `javac -version`, `node --version` e `docker info`. Use JDK 25 ou superior, com `JAVA_HOME` e `PATH` configurados, e Node.js 22 ou superior.
+
+Se o IntelliJ instalou o JDK na sua pasta de usuário, ajuste o nome da versão e execute no mesmo PowerShell em que iniciará o agente:
+
+```powershell
+$env:JAVA_HOME = "$HOME\.jdks\openjdk-26.0.1"
+$env:Path = "$env:JAVA_HOME\bin;$env:Path"
+java -version
+```
+
+1. Em **Manage Jenkins → Nodes → New Node**, crie um **Permanent Agent** chamado `stockflow`.
+2. Em **Remote root directory**, use uma pasta exclusiva fora do repositório, como `C:\jenkins-agent`. Configure um executor e preencha **Labels** com `stockflow`, conforme o `Jenkinsfile`.
+3. Em **Launch method**, selecione **Launch agent by connecting it to the controller** e habilite **WebSocket**. Salve.
+4. Abra a página do agente, baixe o `agent.jar` e execute o comando exibido pelo Jenkins no terminal da máquina do agente, usando `http://localhost:8081/` e `-webSocket`. Mantenha o processo ativo. Guarde o segredo de conexão fora do Git.
+
+Use esse agente apenas com código de confiança, pois os builds têm acesso ao Docker da máquina.
+
+### 3. Executar a CI em pushes e pull requests
+
+A [imagem do Jenkins](ci/jenkins/Dockerfile) instala os plugins e cria o job [stockflow-ci](http://localhost:8081/job/stockflow-ci/) se ele ainda não existir no volume. A [configuração do Multibranch Pipeline](ci/jenkins/stockflow-ci.xml) monitora `lab09-stock/springboot` por duas fontes independentes.
+
+| Fonte | Filtro | O que o Jenkins testa |
+|---|---|---|
+| `stockflow-push` | `^(main\|feature/.+)$` | A revisão da branch, inclusive quando há PR aberto |
+| `stockflow-pr` | Destino `^main$` | O merge proposto pelo PR interno com a versão atual da `main` |
+
+A primeira fonte usa **Discover branches → All branches** e o filtro de nome por expressão regular. A segunda usa **Discover pull requests from origin** e o filtro de destino do [SCM Filter Branch PR](https://plugins.jenkins.io/scm-filter-branch-pr/). PRs de forks ficam fora do agente local, que tem acesso ao Docker.
+
+Cada revisão avaliada precisa conter `Jenkinsfile` e `ci/verify.mjs`. Após integrar a configuração à `main`, atualize as branches antigas com as alterações da `main`. Para ajustar um job já existente, use **Configure** no Jenkins. Reconstruir a imagem preserva as configurações salvas no volume.
+
+#### Disparo com Jenkins local
+
+O job consulta o GitHub a cada cinco minutos. Mantenha o controlador e o agente ligados. Vários pushes entre duas consultas podem resultar em um único build da revisão mais recente. Para antecipar a consulta, use **Scan Multibranch Pipeline Now**. Acompanhe **Scan Multibranch Pipeline Log**. Se o GitHub limitar as consultas anônimas, configure uma credencial de leitura do repositório e dos PRs nas duas fontes em **Configure → Branch Sources**.
+
+#### Disparo por webhook
+
+Para receber eventos diretamente do GitHub, disponibilize o [endpoint do Jenkins](https://plugins.jenkins.io/github/) em uma URL HTTPS acessível ao GitHub. [O GitHub não aceita localhost](https://docs.github.com/en/webhooks/testing-and-troubleshooting-webhooks/troubleshooting-webhooks#url-host-localhost-is-not-supported). O painel pode continuar privado.
+
+Em **Settings → Webhooks → Add webhook** do repositório, use a URL do endpoint (por exemplo, `https://ci.example.com/github-webhook/`), o tipo `application/json` e os eventos **Pushes** e **Pull requests**. Configure a [validação do segredo do webhook](https://docs.github.com/en/webhooks/using-webhooks/best-practices-for-using-webhooks) no receptor e no GitHub. Confira a entrega em **Recent Deliveries**.
+
+#### Como validar
+
+| Ação | Resultado esperado |
+|---|---|
+| Push em `feature/login` ou `feature/equipe/login` | Build da branch |
+| Push em `develop` sem PR | Nenhum build |
+| Abrir ou enviar novos commits para um PR interno com destino à `main` | Build do PR |
+| Push em `feature/login` com PR aberto para `main` | Dois builds, um da branch e outro do merge proposto |
+| Abrir um PR para outra branch | Nenhum build de PR |
+| Push direto ou merge na `main` | Build da `main` |
+
+### Reproduzir o build sem Jenkins
+
+Na raiz do projeto, execute os comandos em ordem. Continue para o segundo somente se o primeiro passar.
+
+```powershell
+node ci/verify.mjs java
+node ci/verify.mjs http
+```
+
+O [script de CI](ci/verify.mjs) usa o perfil `test`, cria chaves RSA temporárias e um PostgreSQL 17 descartável por etapa, em portas locais livres. Não é necessário criar `.env`, configurar Gmail nem iniciar a API. Os relatórios ficam em `target/surefire-reports/` e `target/node-tests.xml`.
+
+Para parar o controlador e manter os dados no volume, execute `docker compose -f compose.jenkins.yaml down`.
 
 ## Problemas comuns
 

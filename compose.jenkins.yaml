@@ -1,0 +1,11 @@
+name: stackflow-jenkins
+services:
+  jenkins:
+    build: ./ci/jenkins
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - jenkins-home:/var/jenkins_home
+
+volumes:
+  jenkins-home:
