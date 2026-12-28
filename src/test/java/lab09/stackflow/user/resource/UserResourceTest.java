@@ -6,13 +6,17 @@ import lab09.stackflow.auth.service.RefreshTokenService;
 import lab09.stackflow.exceptions.custom.InvalidRefreshTokenException;
 import lab09.stackflow.user.entities.UserEntity;
 import lab09.stackflow.user.repositories.UserRepository;
+import lab09.stackflow.user.services.MailService;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,9 +24,13 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -30,9 +38,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@ActiveProfiles("test")
 @Transactional // desfaz os dados criados ao fim de cada teste
 class UserResourceTest {
 
+    @MockitoBean
+    private MailService mailService;
     @Autowired
     private MockMvc mockMvc;
     @Autowired
@@ -110,10 +121,11 @@ class UserResourceTest {
     void shouldChangePasswordAndRevokeRefreshTokens() throws Exception {
         UserEntity user = createUser();
         String refreshToken = refreshTokenService.create(user);
+        String code = requestPasswordChangeCode(user);
 
         mockMvc.perform(patch("/users/me/password").with(tokenOf(user))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"currentPassword\":\"atual123\",\"newPassword\":\"nova12345\"}"))
+                        .content("{\"code\":\"" + code + "\"}"))
                 .andExpect(status().isNoContent())
                 .andExpect(cookie().maxAge(RefreshCookieFactory.NAME, 0));
 
@@ -123,15 +135,30 @@ class UserResourceTest {
     }
 
     @Test
-    void shouldRejectWrongCurrentPassword() throws Exception {
+    void shouldRejectWrongVerificationCode() throws Exception {
         UserEntity user = createUser();
+        String code = requestPasswordChangeCode(user);
+        String wrongCode = code.equals("000000") ? "000001" : "000000";
 
         mockMvc.perform(patch("/users/me/password").with(tokenOf(user))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"currentPassword\":\"errada\",\"newPassword\":\"nova12345\"}"))
+                        .content("{\"code\":\"" + wrongCode + "\"}"))
                 .andExpect(status().isBadRequest());
 
         assertTrue(passwordEncoder.matches("atual123", reload(user).getPassword()));
+    }
+
+    private String requestPasswordChangeCode(UserEntity user) throws Exception {
+        mockMvc.perform(post("/users/me/password/code").with(tokenOf(user))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"newPassword":"nova12345","confirmNewPassword":"nova12345"}
+                                """))
+                .andExpect(status().isNoContent());
+
+        ArgumentCaptor<String> code = ArgumentCaptor.forClass(String.class);
+        verify(mailService).sendPasswordChangeCode(eq(user.getEmail()), eq(user.getName()), code.capture(), anyLong());
+        return code.getValue();
     }
 
     private UserEntity createUser() {
